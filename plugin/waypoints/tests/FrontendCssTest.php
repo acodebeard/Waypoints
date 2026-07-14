@@ -21,6 +21,17 @@ final class FrontendCssTest extends TestCase {
 		self::assertStringContainsString( 'box-shadow: var(--pyd-item-hover-shadow);', $css );
 	}
 
+	public function test_add_to_waypoints_block_editor_results_are_compact_and_selectable(): void {
+		$css = $this->fixture( 'assets/css/add-to-waypoints-block-editor.css' );
+
+		self::assertStringContainsString( '.waypoints-add-block-editor__place-lookup-results', $css );
+		self::assertStringContainsString( 'max-height:', $css );
+		self::assertStringContainsString( 'overflow-y: auto;', $css );
+		self::assertStringContainsString( '.waypoints-add-block-editor__place-lookup-result.is-selected', $css );
+		self::assertStringContainsString( '.waypoints-add-block-editor__place-lookup-result-button', $css );
+		self::assertStringContainsString( '.waypoints-add-block-editor__selected-place', $css );
+	}
+
 	public function test_frontend_motion_uses_consistent_timing_and_honors_reduced_motion(): void {
 		$css = $this->fixture( 'assets/css/plan.css' );
 

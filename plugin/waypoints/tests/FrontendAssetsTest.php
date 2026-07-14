@@ -45,6 +45,17 @@ namespace {
 			];
 		}
 	}
+
+	if ( ! function_exists( 'wp_add_inline_script' ) ) {
+		function wp_add_inline_script( string $handle, string $data, string $position = 'after' ): bool {
+			$GLOBALS['plan_your_day_test_inline_scripts'][ $handle ][] = [
+				'data'     => $data,
+				'position' => $position,
+			];
+
+			return true;
+		}
+	}
 }
 
 namespace Acodebeard\PlanYourDay\Tests {
@@ -58,6 +69,7 @@ namespace Acodebeard\PlanYourDay\Tests {
 			$GLOBALS['plan_your_day_test_registered_scripts'] = [];
 			$GLOBALS['plan_your_day_test_enqueued_styles']   = [];
 			$GLOBALS['plan_your_day_test_enqueued_scripts']  = [];
+			$GLOBALS['plan_your_day_test_inline_scripts']    = [];
 
 			if ( ! defined( 'PLAN_YOUR_DAY_VERSION' ) ) {
 				define( 'PLAN_YOUR_DAY_VERSION', 'test-version' );
@@ -82,8 +94,33 @@ namespace Acodebeard\PlanYourDay\Tests {
 				$GLOBALS['plan_your_day_test_registered_scripts'][ FrontendAssets::SCRIPT_HANDLE ]['src'] ?? null
 			);
 			self::assertSame(
+				'https://example.test/wp-content/plugins/waypoints-trip-planner/assets/css/cross-page-waypoints.min.css',
+				$GLOBALS['plan_your_day_test_registered_styles'][ FrontendAssets::CROSS_PAGE_STYLE_HANDLE ]['src'] ?? null
+			);
+			self::assertSame(
+				'https://example.test/wp-content/plugins/waypoints-trip-planner/assets/js/cross-page-waypoints.min.js',
+				$GLOBALS['plan_your_day_test_registered_scripts'][ FrontendAssets::CROSS_PAGE_SCRIPT_HANDLE ]['src'] ?? null
+			);
+			self::assertSame(
 				'https://example.test/wp-content/plugins/waypoints-trip-planner/assets/js/plan-block.js',
 				$GLOBALS['plan_your_day_test_registered_scripts'][ FrontendAssets::BLOCK_EDITOR_SCRIPT_HANDLE ]['src'] ?? null
+			);
+
+			if ( ! defined( FrontendAssets::class . '::ADD_TO_WAYPOINTS_BLOCK_EDITOR_SCRIPT_HANDLE' ) ) {
+				self::fail( 'Add to Waypoints block editor script handle should be defined.' );
+			}
+
+			if ( ! defined( FrontendAssets::class . '::ADD_TO_WAYPOINTS_BLOCK_EDITOR_STYLE_HANDLE' ) ) {
+				self::fail( 'Add to Waypoints block editor style handle should be defined.' );
+			}
+
+			self::assertSame(
+				'https://example.test/wp-content/plugins/waypoints-trip-planner/assets/js/add-to-waypoints-block.js',
+				$GLOBALS['plan_your_day_test_registered_scripts'][ FrontendAssets::ADD_TO_WAYPOINTS_BLOCK_EDITOR_SCRIPT_HANDLE ]['src'] ?? null
+			);
+			self::assertSame(
+				'https://example.test/wp-content/plugins/waypoints-trip-planner/assets/css/add-to-waypoints-block-editor.css',
+				$GLOBALS['plan_your_day_test_registered_styles'][ FrontendAssets::ADD_TO_WAYPOINTS_BLOCK_EDITOR_STYLE_HANDLE ]['src'] ?? null
 			);
 			self::assertSame(
 				[
@@ -95,6 +132,16 @@ namespace Acodebeard\PlanYourDay\Tests {
 				],
 				$GLOBALS['plan_your_day_test_registered_scripts'][ FrontendAssets::BLOCK_EDITOR_SCRIPT_HANDLE ]['deps'] ?? null
 			);
+			self::assertSame(
+				[
+					'wp-block-editor',
+					'wp-blocks',
+					'wp-components',
+					'wp-element',
+					'wp-i18n',
+				],
+				$GLOBALS['plan_your_day_test_registered_scripts'][ FrontendAssets::ADD_TO_WAYPOINTS_BLOCK_EDITOR_SCRIPT_HANDLE ]['deps'] ?? null
+			);
 		}
 
 		public function test_enqueue_uses_registered_frontend_asset_handles(): void {
@@ -104,6 +151,32 @@ namespace Acodebeard\PlanYourDay\Tests {
 
 			self::assertArrayHasKey( FrontendAssets::STYLE_HANDLE, $GLOBALS['plan_your_day_test_enqueued_styles'] );
 			self::assertArrayHasKey( FrontendAssets::SCRIPT_HANDLE, $GLOBALS['plan_your_day_test_enqueued_scripts'] );
+		}
+
+		public function test_enqueue_cross_page_uses_global_handles_and_inline_config(): void {
+			$assets = new FrontendAssets();
+
+			$assets->enqueue_cross_page(
+				[
+					'storageKey' => 'waypointsTripState:v1',
+					'plannerUrl' => 'https://example.test/planner/',
+				]
+			);
+
+			self::assertArrayHasKey( FrontendAssets::CROSS_PAGE_STYLE_HANDLE, $GLOBALS['plan_your_day_test_enqueued_styles'] );
+			self::assertArrayHasKey( FrontendAssets::CROSS_PAGE_SCRIPT_HANDLE, $GLOBALS['plan_your_day_test_enqueued_scripts'] );
+			self::assertSame(
+				'before',
+				$GLOBALS['plan_your_day_test_inline_scripts'][ FrontendAssets::CROSS_PAGE_SCRIPT_HANDLE ][0]['position'] ?? null
+			);
+			self::assertStringContainsString(
+				'window.waypointsCrossPage',
+				$GLOBALS['plan_your_day_test_inline_scripts'][ FrontendAssets::CROSS_PAGE_SCRIPT_HANDLE ][0]['data'] ?? ''
+			);
+			self::assertStringContainsString(
+				'waypointsTripState:v1',
+				$GLOBALS['plan_your_day_test_inline_scripts'][ FrontendAssets::CROSS_PAGE_SCRIPT_HANDLE ][0]['data'] ?? ''
+			);
 		}
 	}
 }

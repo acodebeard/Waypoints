@@ -3,6 +3,7 @@
   const ENHANCED_FLAG = 'planYourDayEnhanced';
   const START_PANEL_ANIMATION_MS = 480;
   const COLOR_MODE_STORAGE_KEY = 'planYourDayColorMode';
+  const WAYPOINTS_STORAGE_KEY = 'waypointsTripState:v1';
   const COLOR_MODE_LIGHT = 'light';
   const COLOR_MODE_DARK = 'dark';
   const COLOR_MODE_SYSTEM = 'system';
@@ -94,6 +95,70 @@
     }
 
     return value.map((item) => String(item ?? '')).filter(Boolean);
+  };
+
+  const normalizeWaypointIds = (value) => {
+    const waypointIds = [];
+
+    toStringArray(value).forEach((waypointId) => {
+      const sanitizedWaypointId = waypointId.replace(/[^A-Za-z0-9_-]/g, '').trim();
+
+      if (sanitizedWaypointId && !waypointIds.includes(sanitizedWaypointId)) {
+        waypointIds.push(sanitizedWaypointId);
+      }
+    });
+
+    return waypointIds;
+  };
+
+  const mergeWaypointIds = (...waypointIdLists) => {
+    const waypointIds = [];
+
+    waypointIdLists.forEach((waypointIdList) => {
+      normalizeWaypointIds(waypointIdList).forEach((waypointId) => {
+        if (!waypointIds.includes(waypointId)) {
+          waypointIds.push(waypointId);
+        }
+      });
+    });
+
+    return waypointIds;
+  };
+
+  const waypointIdsMatch = (left, right) => {
+    const leftIds = normalizeWaypointIds(left);
+    const rightIds = normalizeWaypointIds(right);
+
+    return leftIds.length === rightIds.length && leftIds.every((waypointId, index) => waypointId === rightIds[index]);
+  };
+
+  const getStoredWaypointIds = () => {
+    try {
+      const storedState = JSON.parse(window.sessionStorage.getItem(WAYPOINTS_STORAGE_KEY) || '{}');
+
+      return normalizeWaypointIds(storedState?.selectedWaypointIds);
+    } catch (error) {
+      return [];
+    }
+  };
+
+  const setStoredWaypointIds = (waypointIds) => {
+    const normalizedWaypointIds = normalizeWaypointIds(waypointIds);
+
+    try {
+      if (normalizedWaypointIds.length === 0) {
+        window.sessionStorage.removeItem(WAYPOINTS_STORAGE_KEY);
+      } else {
+        window.sessionStorage.setItem(
+          WAYPOINTS_STORAGE_KEY,
+          JSON.stringify({
+            selectedWaypointIds: normalizedWaypointIds,
+          })
+        );
+      }
+    } catch (error) {
+      // Storage may be blocked by browser policy; the planner still works from form state.
+    }
   };
 
   const normalizeFilterTerm = (value) =>
@@ -1182,6 +1247,20 @@
       browse: config.initialData?.browse || {},
       route: config.initialData?.route || {},
     };
+    const initialWaypointIds = normalizeWaypointIds(state.route?.selectedWaypointIds);
+    const storedWaypointIds = getStoredWaypointIds();
+    const mergedWaypointIds = mergeWaypointIds(initialWaypointIds, storedWaypointIds);
+    const shouldHydrateStoredWaypoints =
+      storedWaypointIds.length > 0 && !waypointIdsMatch(initialWaypointIds, mergedWaypointIds);
+
+    if (shouldHydrateStoredWaypoints) {
+      state.route = {
+        ...(state.route || {}),
+        selectedWaypointIds: mergedWaypointIds,
+        hasTrip: mergedWaypointIds.length > 0,
+      };
+    }
+
     const canBootstrapEndpointToken =
       typeof config.rest?.bootstrapUrl === 'string' &&
       config.rest.bootstrapUrl !== '';
@@ -1298,6 +1377,7 @@
         mapsUrl: buildLocalDirectionsHandoffUrl(state.route?.mapsUrl || '', nextTripWaypoints),
       };
 
+      setStoredWaypointIds(nextWaypointIds);
       renderTrip(refs, state, strings);
       renderPreview(refs, state, strings);
       syncWaypointStatus(refs, state, strings);
@@ -1644,6 +1724,7 @@
 
           state.browse = appendResponseResults ? mergeBrowseResults(state.browse, responseBrowse) : responseBrowse;
           state.route = responseBody?.route || state.route || {};
+          setStoredWaypointIds(state.route?.selectedWaypointIds);
           state.category = String(state.browse.categoryKey || payload.category || '');
           state.categorySearch = String(state.browse.categorySearch || payload.category_search || '');
           state.customStartStatus = normalizeCustomStartStatus(state.browse.customStartStatus || '');
@@ -1684,6 +1765,7 @@
           }
         } else {
           state.route = responseBody?.route || state.route || {};
+          setStoredWaypointIds(state.route?.selectedWaypointIds);
           state.category = String(state.route.categoryKey || state.category || '');
           state.categorySearch = String(state.route.categorySearch || payload.category_search || '');
         }
@@ -2062,6 +2144,17 @@
       void sendRequest('browse', buildPayload(refs, state), {
         refreshRoute: true,
       });
+    } else if (shouldHydrateStoredWaypoints) {
+      if (!hasRestConfig) {
+        showRequestError(strings.requestFailed || '');
+        return;
+      }
+
+      void sendRequest('route', buildPayload(refs, state), {
+        announcementMessage: '',
+      });
+    } else {
+      setStoredWaypointIds(state.route?.selectedWaypointIds);
     }
   };
 

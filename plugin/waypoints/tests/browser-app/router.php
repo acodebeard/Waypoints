@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 require __DIR__ . '/bootstrap.php';
 
+use Acodebeard\PlanYourDay\Frontend\CrossPageWaypoints;
 use Acodebeard\PlanYourDay\Frontend\FrontendAssets;
 use Acodebeard\PlanYourDay\Frontend\PlannerBlock;
 use Acodebeard\PlanYourDay\Frontend\PlannerRenderer;
@@ -45,6 +46,16 @@ switch ( $request_path ) {
 		http_response_code( 204 );
 		return;
 
+	case '/__enable-cross-page':
+		if ( 'POST' !== strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) ) ) {
+			plan_your_day_browser_send_text( 'Method Not Allowed', 405 );
+			return;
+		}
+
+		plan_your_day_browser_enable_cross_page_waypoints();
+		http_response_code( 204 );
+		return;
+
 	case '/':
 	case '/shortcode':
 		plan_your_day_browser_render_page( 'shortcode' );
@@ -60,6 +71,14 @@ switch ( $request_path ) {
 
 	case '/plain':
 		plan_your_day_browser_render_page( 'plain' );
+		return;
+
+	case '/external':
+		plan_your_day_browser_render_page( 'external' );
+		return;
+
+	case '/planner':
+		plan_your_day_browser_render_page( 'planner' );
 		return;
 
 	case '/wp-json/waypoints/v1/bootstrap':
@@ -107,6 +126,11 @@ function plan_your_day_browser_app(): array {
 	$visitor_token_manager    = new VisitorTokenManager();
 	$frontend_assets          = new FrontendAssets();
 	$frontend_assets->register();
+	$cross_page_waypoints     = new CrossPageWaypoints(
+		$settings,
+		$category_catalog,
+		$frontend_assets
+	);
 
 	$planner_renderer = new PlannerRenderer(
 		$settings,
@@ -127,9 +151,10 @@ function plan_your_day_browser_app(): array {
 	);
 
 	$app = [
-		'shortcode' => new PlannerShortcode( $planner_renderer, $frontend_assets ),
-		'block'     => new PlannerBlock( $planner_renderer, $frontend_assets ),
-		'routes'    => $planner_routes,
+		'shortcode'  => new PlannerShortcode( $planner_renderer, $frontend_assets ),
+		'block'      => new PlannerBlock( $planner_renderer, $frontend_assets ),
+		'cross_page' => $cross_page_waypoints,
+		'routes'     => $planner_routes,
 	];
 
 	return $app;
@@ -140,6 +165,11 @@ function plan_your_day_browser_render_page( string $page ): void {
 	$base_url = plan_your_day_browser_base_url();
 	$title    = 'Waypoints: Trip Planner Browser Smoke';
 	$content  = '<main class="browser-app"><h1>Waypoints: Trip Planner Browser Smoke</h1><p>No planner is rendered on this page.</p></main>';
+	$GLOBALS['plan_your_day_browser_queried_object_id'] = match ( $page ) {
+		'planner'  => 42,
+		'external' => 77,
+		default    => 0,
+	};
 
 	if ( 'shortcode' === $page ) {
 		$title   = 'Waypoints: Trip Planner Shortcode Smoke';
@@ -165,7 +195,31 @@ function plan_your_day_browser_render_page( string $page ): void {
 				'actionUrl' => $base_url . '/block',
 			]
 		);
+	} elseif ( 'planner' === $page ) {
+		$title   = 'Waypoints: Trip Planner Page Smoke';
+		$content = $app['shortcode']->render(
+			[
+				'action_url' => $base_url . '/planner',
+			]
+		);
+	} elseif ( 'external' === $page ) {
+		$title    = 'External Location Smoke';
+		$add_link = $app['cross_page']->build_add_link(
+			'coffee-1',
+			[
+				'category'    => 'coffee',
+				'label'       => 'Add to waypoints',
+				'place_label' => 'Harbor Coffee',
+				'class'       => 'browser-app__add-link',
+			]
+		);
+		$content  = sprintf(
+			'<main class="browser-app"><h1>External locations</h1><article><h2>Harbor Coffee</h2><p>Location card outside the planner.</p>%s</article></main>',
+			$add_link
+		);
 	}
+
+	$app['cross_page']->enqueue_assets();
 
 	header( 'Content-Type: text/html; charset=utf-8' );
 
@@ -233,4 +287,15 @@ function plan_your_day_browser_send_text( string $text, int $status = 200 ): voi
 	http_response_code( $status );
 	header( 'Content-Type: text/plain; charset=utf-8' );
 	echo $text;
+}
+
+function plan_your_day_browser_enable_cross_page_waypoints(): void {
+	$options = get_option( Settings::OPTION_NAME, plan_your_day_browser_default_options() );
+	$options = is_array( $options ) ? $options : [];
+
+	$options['cross_page_waypoints_enabled'] = true;
+	$options['planner_page_id']              = 42;
+	$options['categories']                   = Settings::default_categories();
+
+	update_option( Settings::OPTION_NAME, Settings::sanitize( array_merge( plan_your_day_browser_default_options(), $options ) ) );
 }

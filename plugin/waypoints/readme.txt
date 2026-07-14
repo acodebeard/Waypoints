@@ -12,6 +12,8 @@ Adds a searchable trip planner with place search, waypoint ordering, route previ
 
 == Description ==
 
+Waypoints: Trip Planner is a configurable day planning plugin for WordPress.
+
 Waypoints: Trip Planner adds a configurable trip-planning interface to a page or
 post. Visitors can search Google place results, add stops to a waypoint list,
 reorder their trip, preview the route when map embeds are configured, and open
@@ -104,6 +106,13 @@ Use the Waypoints: Trip Planner block in the block editor or add `[waypoints]`
 to a page, post, or Shortcode block. The optional `action_url` shortcode
 attribute and `Action URL` block setting can submit planner updates to a
 specific page URL.
+
+= Can other pages add locations to the planner? =
+
+Yes, when cross-page waypoints are enabled in Settings > Waypoints: Trip
+Planner. Use the Add to Waypoints block on other pages, choose the Google Place
+result in the block sidebar, and link visitors back to the configured planner
+page.
 
 = Where is the developer documentation? =
 

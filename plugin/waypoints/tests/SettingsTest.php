@@ -64,6 +64,13 @@ final class SettingsTest extends TestCase {
 		self::assertFalse( Settings::defaults()['debug_api_counter_enabled'] );
 	}
 
+	public function test_cross_page_waypoints_defaults_to_disabled_without_planner_page(): void {
+		$defaults = Settings::defaults();
+
+		self::assertFalse( $defaults['cross_page_waypoints_enabled'] );
+		self::assertSame( 0, $defaults['planner_page_id'] );
+	}
+
 	public function test_sanitize_normalizes_debug_api_counter_toggle(): void {
 		self::assertTrue(
 			Settings::sanitize(
@@ -80,6 +87,43 @@ final class SettingsTest extends TestCase {
 				]
 			)['debug_api_counter_enabled']
 		);
+	}
+
+	public function test_sanitize_normalizes_cross_page_waypoints_settings(): void {
+		$sanitized = Settings::sanitize(
+			[
+				'cross_page_waypoints_enabled' => '1',
+				'planner_page_id'              => '-42',
+			]
+		);
+
+		self::assertTrue( $sanitized['cross_page_waypoints_enabled'] );
+		self::assertSame( 42, $sanitized['planner_page_id'] );
+
+		$disabled = Settings::sanitize(
+			[
+				'cross_page_waypoints_enabled' => '0',
+				'planner_page_id'              => 'not-a-page',
+			]
+		);
+
+		self::assertFalse( $disabled['cross_page_waypoints_enabled'] );
+		self::assertSame( 0, $disabled['planner_page_id'] );
+	}
+
+	public function test_cross_page_waypoints_getters_return_sanitized_values(): void {
+		update_option(
+			Settings::OPTION_NAME,
+			[
+				'cross_page_waypoints_enabled' => '1',
+				'planner_page_id'              => '123',
+			]
+		);
+
+		$settings = new Settings();
+
+		self::assertTrue( $settings->is_cross_page_waypoints_enabled() );
+		self::assertSame( 123, $settings->get_planner_page_id() );
 	}
 
 	public function test_invalid_color_mode_default_falls_back_to_light(): void {

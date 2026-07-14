@@ -1,0 +1,39 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "waypoints/add-to-waypoints",
+	"title": "Add to Waypoints",
+	"category": "widgets",
+	"description": "Render an Add to Waypoints link for a Google Place.",
+	"textdomain": "waypoints-trip-planner",
+	"keywords": [
+		"waypoints",
+		"location",
+		"place"
+	],
+	"attributes": {
+		"placeId": {
+			"type": "string",
+			"default": ""
+		},
+		"placeLabel": {
+			"type": "string",
+			"default": ""
+		},
+		"category": {
+			"type": "string",
+			"default": ""
+		},
+		"label": {
+			"type": "string",
+			"default": ""
+		}
+	},
+	"supports": {
+		"anchor": true,
+		"className": true,
+		"html": false
+	},
+	"editorScript": "waypoints-add-to-waypoints-block-editor",
+	"editorStyle": "waypoints-add-to-waypoints-block-editor"
+}

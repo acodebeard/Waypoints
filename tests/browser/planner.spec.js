@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
 const START_PANEL_ANIMATION_MS = 480;
+const WAYPOINTS_STORAGE_KEY = 'waypointsTripState:v1';
 
 function trackBrowserErrors(page) {
   const errors = [];
@@ -51,6 +52,8 @@ test('planner assets stay scoped to planner renders', async ({ page }) => {
   await expect(page.locator('[data-plan-root]')).toHaveCount(0);
   await expect(page.locator('link[href*="plan.min.css"]')).toHaveCount(0);
   await expect(page.locator('script[src*="plan.min.js"]')).toHaveCount(0);
+  await expect(page.locator('link[href*="cross-page-waypoints.min.css"]')).toHaveCount(0);
+  await expect(page.locator('script[src*="cross-page-waypoints.min.js"]')).toHaveCount(0);
 
   await page.goto('/shortcode');
   await expect(page.locator('[data-plan-root]')).toBeVisible();
@@ -61,6 +64,82 @@ test('planner assets stay scoped to planner renders', async ({ page }) => {
   await expect(page.locator('[data-plan-root]')).toBeVisible();
   await expect(page.locator('link[href*="plan.min.css"]')).toHaveCount(1);
   await expect(page.locator('script[src*="plan.min.js"]')).toHaveCount(1);
+
+  await assertNoBrowserErrors();
+});
+
+test('disabled cross-page waypoints does not render external CTAs or global assets', async ({ page }) => {
+  const assertNoBrowserErrors = trackBrowserErrors(page);
+
+  await page.goto('/external');
+
+  await expect(page.locator('[data-plan-root]')).toHaveCount(0);
+  await expect(page.locator('[data-waypoints-add]')).toHaveCount(0);
+  await expect(page.locator('[data-waypoints-side-tab]')).toHaveCount(0);
+  await expect(page.locator('link[href*="cross-page-waypoints.min.css"]')).toHaveCount(0);
+  await expect(page.locator('script[src*="cross-page-waypoints.min.js"]')).toHaveCount(0);
+
+  await assertNoBrowserErrors();
+});
+
+test('cross-page add link stores, dedupes, links, hydrates planner, and clears state', async ({
+  page,
+  request,
+}) => {
+  const assertNoBrowserErrors = trackBrowserErrors(page);
+  const enableResponse = await request.post('/__enable-cross-page');
+  expect(enableResponse.status()).toBe(204);
+
+  await page.goto('/external');
+  await expect(page.locator('[data-plan-root]')).toHaveCount(0);
+  await expect(page.locator('link[href*="cross-page-waypoints.min.css"]')).toHaveCount(1);
+  await expect(page.locator('script[src*="cross-page-waypoints.min.js"]')).toHaveCount(1);
+
+  const addLink = page.locator('[data-waypoints-add][data-waypoints-place-id="coffee-1"]');
+  await expect(addLink).toBeVisible();
+  await expect(page.locator('[data-waypoints-side-tab]')).toHaveCount(0);
+
+  const externalUrl = page.url();
+  await addLink.click();
+  await expect(page).toHaveURL(externalUrl);
+
+  const sideTab = page.locator('[data-waypoints-side-tab]');
+  await expect(sideTab).toBeVisible();
+  await expect(sideTab).toHaveText('1 waypoint');
+  await expect
+    .poll(() =>
+      page.evaluate((key) => sessionStorage.getItem(key), WAYPOINTS_STORAGE_KEY)
+    )
+    .toBe(JSON.stringify({ selectedWaypointIds: ['coffee-1'] }));
+
+  await addLink.click();
+  await expect(sideTab).toHaveText('1 waypoint');
+  await expect
+    .poll(() =>
+      page.evaluate((key) => sessionStorage.getItem(key), WAYPOINTS_STORAGE_KEY)
+    )
+    .toBe(JSON.stringify({ selectedWaypointIds: ['coffee-1'] }));
+
+  const tabHref = await sideTab.getAttribute('href');
+  expect(tabHref).toContain('/planner');
+  expect(tabHref).toContain('waypoints%5B0%5D=coffee-1');
+
+  await page.goto('/planner');
+  await expect(page.locator('[data-waypoints-side-tab]')).toHaveCount(0);
+  await expect(page.locator('[data-plan-root]')).toBeVisible();
+  await expect(page.locator('[data-plan-trip-list] > li')).toHaveCount(1);
+  await expect(page.locator('[data-plan-trip-list]')).toContainText('Harbor Coffee');
+
+  await waitForPlannerResponse(page, 'route', () => page.locator('[data-plan-clear-trip]').click());
+  await expect(page.locator('[data-plan-trip-empty]')).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate((key) => sessionStorage.getItem(key), WAYPOINTS_STORAGE_KEY)
+    )
+    .toBeNull();
+
+  await page.goto('/external');
+  await expect(page.locator('[data-waypoints-side-tab]')).toHaveCount(0);
 
   await assertNoBrowserErrors();
 });

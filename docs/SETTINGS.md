@@ -45,6 +45,16 @@ defaults.
   Google Maps Embed previews.
 - `maps_handoff_enabled`: controls whether the public planner may show outbound
   Google Maps links.
+- `cross_page_waypoints_enabled`: controls whether templates can render
+  cross-page add links and whether the sitewide side-tab assets can enqueue.
+  Default is Off.
+- `planner_page_id`: page ID for the public planner destination used by
+  cross-page add links and the side tab. The cross-page feature is unavailable
+  until this points to a valid published page.
+
+Cross-page availability also passes through the
+`waypoints_cross_page_waypoints_available` filter so sites can disable the
+feature without changing plugin code.
 
 ## Categories
 

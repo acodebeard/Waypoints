@@ -29,6 +29,7 @@ if ( ! is_readable( $plan_your_day_autoload ) ) {
 	return;
 }
 require_once $plan_your_day_autoload;
+require_once PLAN_YOUR_DAY_PLUGIN_DIR . 'src/Frontend/cross-page-functions.php';
 
 register_activation_hook( __FILE__, [ \Acodebeard\PlanYourDay\Activator::class, 'activate' ] );
 register_deactivation_hook( __FILE__, [ \Acodebeard\PlanYourDay\Deactivator::class, 'deactivate' ] );
