@@ -254,7 +254,7 @@ final class InterfaceCopy {
 				'group'       => 'starting_point',
 				'type'        => 'text',
 				'required'    => true,
-				'default'     => __( 'Current location handoff', 'waypoints-trip-planner' ),
+				'default'     => __( 'Current location', 'waypoints-trip-planner' ),
 			],
 			'start_mode_custom_label'            => [
 				'label'       => __( 'Custom start option label', 'waypoints-trip-planner' ),

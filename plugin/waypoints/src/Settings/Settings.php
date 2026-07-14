@@ -70,7 +70,7 @@ final class Settings {
 
 	public static function start_mode_choices(): array {
 		return [
-			self::START_MODE_CURRENT => __( 'Current location handoff', 'waypoints-trip-planner' ),
+			self::START_MODE_CURRENT => __( 'Current location', 'waypoints-trip-planner' ),
 			self::START_MODE_DEFAULT => __( 'Default location', 'waypoints-trip-planner' ),
 			self::START_MODE_CUSTOM  => __( 'Custom starting point', 'waypoints-trip-planner' ),
 		];
