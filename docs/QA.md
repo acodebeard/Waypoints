@@ -14,8 +14,10 @@ same-site REST flow, and a small set of accessibility-sensitive interactions.
   can browse categories successfully.
 - Core trip flow: category browse, load-more, add waypoint, reorder, remove,
   and clear-trip actions complete through the real REST endpoints.
-- Focus-sensitive behavior: route mutations restore focus to a useful control
-  after add, reorder, remove, and clear-trip actions.
+- Focus-sensitive behavior: mouse and touch actions do not force focus changes.
+  When keyboard focus is lost, recover it on a nearby control, or on search
+  after clearing the trip or removing the last stop. A delayed response must
+  not take focus back from a visitor who moved on.
 - Narrow-viewport interaction: the start-options toggle can be collapsed and
   reopened in a mobile-sized viewport.
 

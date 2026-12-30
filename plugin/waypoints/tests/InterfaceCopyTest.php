@@ -7,6 +7,20 @@ use Acodebeard\PlanYourDay\Frontend\InterfaceCopy;
 use PHPUnit\Framework\TestCase;
 
 final class InterfaceCopyTest extends TestCase {
+	public function test_only_stock_walking_copy_is_replaced(): void {
+		$copy = InterfaceCopy::sanitize(
+			[
+				'preview_mode_label_trip' => 'Walking directions',
+				'trip_card_help'          => 'Try walking along the waterfront.',
+				'hero_intro'              => '',
+			]
+		);
+
+		self::assertSame( 'Directions', $copy['preview_mode_label_trip'] );
+		self::assertSame( 'Try walking along the waterfront.', $copy['trip_card_help'] );
+		self::assertSame( '', $copy['hero_intro'] );
+	}
+
 	public function test_sanitize_keeps_optional_blank_and_falls_back_required_blank_values(): void {
 		$sanitized = InterfaceCopy::sanitize(
 			[

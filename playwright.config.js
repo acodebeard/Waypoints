@@ -14,11 +14,11 @@ module.exports = defineConfig({
     trace: 'on-first-retry',
   },
   webServer: {
-    command:
-      'mkdir -p tmp && rm -f tmp/waypoints-browser-state.json && ' +
-      `PLAN_YOUR_DAY_BROWSER_BASE_URL=${baseURL} ` +
-      'PLAN_YOUR_DAY_BROWSER_STATE_FILE=tmp/waypoints-browser-state.json ' +
-      'php -S 127.0.0.1:9080 -t . plugin/waypoints/tests/browser-app/router.php',
+    command: 'php -S 127.0.0.1:9080 -t . plugin/waypoints/tests/browser-app/router.php',
+    env: {
+      PLAN_YOUR_DAY_BROWSER_BASE_URL: baseURL,
+      PLAN_YOUR_DAY_BROWSER_STATE_FILE: process.env.PLAN_YOUR_DAY_BROWSER_STATE_FILE || 'tmp/waypoints-browser-state.json',
+    },
     url: `${baseURL}/__health`,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

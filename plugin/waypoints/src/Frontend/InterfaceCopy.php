@@ -99,12 +99,25 @@ final class InterfaceCopy {
 		$raw_copy    = is_array( $raw_copy ) ? wp_unslash( $raw_copy ) : [];
 		$sanitized   = [];
 
+		// Earlier versions saved all defaults alongside the site's custom text.
+		$previous_defaults = [
+			'start_mode_current_label' => __( 'Current location handoff', 'waypoints-trip-planner' ),
+			'hero_intro'               => __( 'Search by category, choose real places from Google, then turn your picks into a walking trip.', 'waypoints-trip-planner' ),
+			'trip_empty_body'          => __( 'Search Google by category, then add the exact places you want as walking-trip waypoints.', 'waypoints-trip-planner' ),
+			'trip_card_help'           => __( 'Add exact places from Google, then use the move controls to set the walking trip order.', 'waypoints-trip-planner' ),
+			'trip_route_unresolved'    => __( 'One or more selected places still need to load before the walking trip can be previewed.', 'waypoints-trip-planner' ),
+			'preview_mode_label_trip'  => __( 'Walking directions', 'waypoints-trip-planner' ),
+			'route_description_direct' => __( 'Walking directions run from {start} to {destination}.', 'waypoints-trip-planner' ),
+			'route_description_via'    => __( 'Walking directions run from {start} to {destination} via {via}.', 'waypoints-trip-planner' ),
+			'preview_card_help'        => __( 'The map starts as a Google place search and switches to walking directions once you add exact waypoints.', 'waypoints-trip-planner' ),
+		];
+
 		foreach ( $definitions as $key => $definition ) {
 			$has_raw_value = array_key_exists( $key, $raw_copy );
 			$raw_value     = $has_raw_value ? $raw_copy[ $key ] : $definition['default'];
 			$value         = self::sanitize_field_value( $raw_value, $definition['type'] );
 
-			if ( ! $has_raw_value ) {
+			if ( ! $has_raw_value || ( $previous_defaults[ $key ] ?? null ) === $value ) {
 				$sanitized[ $key ] = $definition['default'];
 				continue;
 			}
@@ -230,7 +243,7 @@ final class InterfaceCopy {
 				'type'        => 'textarea',
 				'rows'        => 3,
 				'required'    => false,
-				'default'     => __( 'Search by category, choose real places from Google, then turn your picks into a walking trip.', 'waypoints-trip-planner' ),
+				'default'     => __( 'Search by category, choose places from Google, then plan your trip on foot or by car.', 'waypoints-trip-planner' ),
 			],
 		];
 	}
@@ -254,7 +267,7 @@ final class InterfaceCopy {
 				'group'       => 'starting_point',
 				'type'        => 'text',
 				'required'    => true,
-				'default'     => __( 'Current location handoff', 'waypoints-trip-planner' ),
+				'default'     => __( 'Current location', 'waypoints-trip-planner' ),
 			],
 			'start_mode_custom_label'            => [
 				'label'       => __( 'Custom start option label', 'waypoints-trip-planner' ),
@@ -328,7 +341,7 @@ final class InterfaceCopy {
 				'type'        => 'textarea',
 				'rows'        => 3,
 				'required'    => false,
-				'default'     => __( 'Search Google by category, then add the exact places you want as walking-trip waypoints.', 'waypoints-trip-planner' ),
+				'default'     => __( 'Search Google by category, then add the places you want to visit.', 'waypoints-trip-planner' ),
 			],
 			'trip_card_heading'                   => [
 				'label'       => __( 'Trip section heading', 'waypoints-trip-planner' ),
@@ -345,7 +358,7 @@ final class InterfaceCopy {
 				'type'        => 'textarea',
 				'rows'        => 2,
 				'required'    => false,
-				'default'     => __( 'Add exact places from Google, then use the move controls to set the walking trip order.', 'waypoints-trip-planner' ),
+				'default'     => __( 'Add places from Google, then use the move controls to change the order of your stops.', 'waypoints-trip-planner' ),
 			],
 			'move_waypoint_up_aria'               => [
 				'label'       => __( 'Move up screen reader label', 'waypoints-trip-planner' ),
@@ -470,7 +483,7 @@ final class InterfaceCopy {
 				'type'        => 'textarea',
 				'rows'        => 3,
 				'required'    => true,
-				'default'     => __( 'One or more selected places still need to load before the walking trip can be previewed.', 'waypoints-trip-planner' ),
+				'default'     => __( 'One or more selected places still need to load before the trip can be previewed.', 'waypoints-trip-planner' ),
 			],
 			'trip_overview_template'              => [
 				'label'       => __( 'Trip summary overview template', 'waypoints-trip-planner' ),
@@ -513,7 +526,7 @@ final class InterfaceCopy {
 				'group'       => 'trip',
 				'type'        => 'text',
 				'required'    => true,
-				'default'     => __( 'Walking directions', 'waypoints-trip-planner' ),
+				'default'     => __( 'Directions', 'waypoints-trip-planner' ),
 			],
 			'route_description_direct'            => [
 				'label'       => __( 'Direct route summary template', 'waypoints-trip-planner' ),
@@ -521,7 +534,7 @@ final class InterfaceCopy {
 				'group'       => 'trip',
 				'type'        => 'text',
 				'required'    => true,
-				'default'     => __( 'Walking directions run from {start} to {destination}.', 'waypoints-trip-planner' ),
+				'default'     => __( 'Directions from {start} to {destination}.', 'waypoints-trip-planner' ),
 			],
 			'route_description_via'               => [
 				'label'       => __( 'Route summary with stops template', 'waypoints-trip-planner' ),
@@ -529,7 +542,7 @@ final class InterfaceCopy {
 				'group'       => 'trip',
 				'type'        => 'text',
 				'required'    => true,
-				'default'     => __( 'Walking directions run from {start} to {destination} via {via}.', 'waypoints-trip-planner' ),
+				'default'     => __( 'Directions from {start} to {destination} via {via}.', 'waypoints-trip-planner' ),
 			],
 			'label_list_pair'                     => [
 				'label'       => __( 'Two-stop list template', 'waypoints-trip-planner' ),
@@ -578,7 +591,7 @@ final class InterfaceCopy {
 				'type'        => 'textarea',
 				'rows'        => 3,
 				'required'    => false,
-				'default'     => __( 'The map starts as a Google place search and switches to walking directions once you add exact waypoints.', 'waypoints-trip-planner' ),
+				'default'     => __( 'The map starts as a Google place search and switches to directions once you add waypoints.', 'waypoints-trip-planner' ),
 			],
 			'preview_iframe_title'                 => [
 				'label'       => __( 'Map iframe title', 'waypoints-trip-planner' ),

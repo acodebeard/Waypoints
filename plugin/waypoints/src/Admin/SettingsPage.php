@@ -192,6 +192,24 @@ final class SettingsPage {
 			'plan_your_day_planner_behavior'
 		);
 
+		$this->add_field(
+			'cross_page_waypoints_enabled',
+			__( 'Enable cross-page waypoints', 'waypoints-trip-planner' ),
+			__( 'Allow location cards elsewhere on the site to add waypoints without opening the planner immediately.', 'waypoints-trip-planner' ),
+			'checkbox',
+			[],
+			'plan_your_day_planner_behavior'
+		);
+
+		$this->add_field(
+			'planner_page_id',
+			__( 'Planner page', 'waypoints-trip-planner' ),
+			__( 'Required for cross-page waypoint links and the side tab destination.', 'waypoints-trip-planner' ),
+			'page_select',
+			[],
+			'plan_your_day_planner_behavior'
+		);
+
 		add_settings_section(
 			'plan_your_day_categories',
 			__( 'Categories', 'waypoints-trip-planner' ),
@@ -985,6 +1003,8 @@ final class SettingsPage {
 			$this->render_checkbox_group( $name, $id, is_array( $value ) ? $value : [], $attributes );
 		} elseif ( 'select' === $type ) {
 			$this->render_select( $name, $id, (string) $value, $attributes );
+		} elseif ( 'page_select' === $type ) {
+			$this->render_page_select( $name, $id, (int) $value );
 		} elseif ( 'categories' === $type ) {
 			$this->render_categories_editor( $name );
 		} elseif ( 'interface_copy_group' === $type ) {
@@ -1261,6 +1281,48 @@ final class SettingsPage {
 				esc_attr( (string) $choice_value ),
 				selected( (string) $choice_value, $value, false ),
 				esc_html( (string) $choice_label )
+			);
+		}
+
+		echo '</select>';
+	}
+
+	private function render_page_select( string $name, string $id, int $value ): void {
+		$pages = function_exists( 'get_pages' )
+			? get_pages(
+				[
+					'post_status' => 'publish',
+					'sort_column' => 'post_title',
+					'sort_order'  => 'ASC',
+				]
+			)
+			: [];
+
+		printf( '<select id="%1$s" name="%2$s">', esc_attr( $id ), esc_attr( $name ) );
+		printf(
+			'<option value="0" %1$s>%2$s</option>',
+			selected( 0, $value, false ),
+			esc_html__( 'Select a page', 'waypoints-trip-planner' )
+		);
+
+		foreach ( $pages as $page ) {
+			if ( ! is_object( $page ) || ! isset( $page->ID ) ) {
+				continue;
+			}
+
+			$page_id    = absint( $page->ID );
+			$page_title = isset( $page->post_title ) ? (string) $page->post_title : '';
+
+			if ( $page_id <= 0 ) {
+				continue;
+			}
+
+			printf(
+				'<option value="%1$s" %2$s>%3$s</option>',
+				esc_attr( (string) $page_id ),
+				selected( $page_id, $value, false ),
+				/* translators: %d is the WordPress page ID shown when the page has no title. */
+				esc_html( '' !== $page_title ? $page_title : sprintf( __( 'Page #%d', 'waypoints-trip-planner' ), $page_id ) )
 			);
 		}
 

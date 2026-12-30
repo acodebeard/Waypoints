@@ -7,6 +7,7 @@ use Acodebeard\PlanYourDay\Planner\PlaceParser;
 use Acodebeard\PlanYourDay\Planner\PlannerPayloadBuilder;
 use Acodebeard\PlanYourDay\Planner\PlannerStateBuilder;
 use Acodebeard\PlanYourDay\Planner\RequestStateParser;
+use Acodebeard\PlanYourDay\Planner\StartContextResolver;
 use Acodebeard\PlanYourDay\Security\RateLimiter;
 use Acodebeard\PlanYourDay\Security\RequestOriginValidator;
 use Acodebeard\PlanYourDay\Security\VisitorTokenManager;
@@ -122,7 +123,7 @@ final class PlannerRoutes {
 				'params' => $this->debug_request_params( $request ),
 			]
 		);
-		$request_state = $this->request_state_parser->parse( $this->request_params_from_request( $request ) );
+		$request_state = $this->parse_request_state( $request );
 		$guard         = $this->guard_request( $request, 'browse', $request_state );
 
 		if ( $guard instanceof WP_Error ) {
@@ -186,7 +187,7 @@ final class PlannerRoutes {
 				'params' => $this->debug_request_params( $request ),
 			]
 		);
-		$request_state = $this->request_state_parser->parse( $this->request_params_from_request( $request ) );
+		$request_state = $this->parse_request_state( $request );
 		$guard         = $this->guard_request( $request, 'route', $request_state );
 
 		if ( $guard instanceof WP_Error ) {
@@ -279,6 +280,17 @@ final class PlannerRoutes {
 			);
 
 			return $error;
+		}
+
+		if ( Settings::START_MODE_CURRENT === $request_state['start_mode'] && (
+			! isset( $request_state['current_coordinates'] ) ||
+			! in_array( Settings::START_MODE_CURRENT, ( $this->settings ?? new Settings() )->get_allowed_start_modes(), true )
+		) ) {
+			return new WP_Error(
+				'waypoints_location_unavailable',
+				__( 'Unable to use your location. Select a starting point and try again.', 'waypoints-trip-planner' ),
+				[ 'status' => 400 ]
+			);
 		}
 
 		$rate_limit = $this->rate_limiter->enforce( $scope, $_SERVER, $this->get_rate_limit_cost( $scope, $request_state, $request ) );
@@ -499,6 +511,11 @@ final class PlannerRoutes {
 				'validate_callback' => [ $this, 'validate_loose_waypoints' ],
 				'default'           => [],
 			],
+			'travel_mode'        => [
+				'type'    => 'string',
+				'enum'    => [ 'walking', 'driving' ],
+				'default' => 'walking',
+			],
 			'start_mode'         => [
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_key',
@@ -630,7 +647,7 @@ final class PlannerRoutes {
 		return true;
 	}
 
-	private function request_params_from_request( WP_REST_Request $request ): array {
+	private function parse_request_state( WP_REST_Request $request ): array {
 		$params = [
 			'category'          => (string) $request->get_param( 'category' ),
 			'category_search'   => (string) $request->get_param( 'category_search' ),
@@ -638,6 +655,7 @@ final class PlannerRoutes {
 			'loaded_result_ids' => (array) $request->get_param( 'loaded_result_ids' ),
 			'waypoints'         => (array) $request->get_param( 'waypoints' ),
 			'start_mode'        => (string) $request->get_param( 'start_mode' ),
+			'travel_mode'       => $request->get_param( 'travel_mode' ),
 			'custom_start'      => (string) $request->get_param( 'custom_start' ),
 		];
 
@@ -663,7 +681,17 @@ final class PlannerRoutes {
 			$params['move_waypoint'] = $move_waypoint;
 		}
 
-		return $params;
+		$state = $this->request_state_parser->parse( $params );
+
+		// Keep device coordinates out of the public page URL parser and debug snapshots.
+		if ( Settings::START_MODE_CURRENT === $state['start_mode'] ) {
+			$state['current_coordinates'] = StartContextResolver::current_coordinates(
+				$request->get_param( 'current_latitude' ),
+				$request->get_param( 'current_longitude' )
+			);
+		}
+
+		return $state;
 	}
 
 	private function debug_request_params( ?WP_REST_Request $request ): array {

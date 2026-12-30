@@ -7,6 +7,13 @@ use Acodebeard\PlanYourDay\Planner\MapUrlBuilder;
 use PHPUnit\Framework\TestCase;
 
 final class MapUrlBuilderTest extends TestCase {
+	public function test_only_driving_overrides_walking(): void {
+		self::assertSame( 'driving', MapUrlBuilder::normalize_travel_mode( 'driving' ) );
+		foreach ( [ null, 'walking', 'transit', [ 'driving' ], 'driving&avoid=tolls' ] as $mode ) {
+			self::assertSame( 'walking', MapUrlBuilder::normalize_travel_mode( $mode ) );
+		}
+	}
+
 	public function test_build_search_query_does_not_append_area_to_near_me_terms(): void {
 		$builder = new MapUrlBuilder();
 

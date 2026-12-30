@@ -1,0 +1,112 @@
+.waypoints-add-block-editor__place-lookup-search {
+	display: grid;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.waypoints-add-block-editor__place-lookup-search .components-base-control {
+	margin-bottom: 0;
+}
+
+.waypoints-add-block-editor__place-lookup-search-button {
+	justify-content: center;
+	width: 100%;
+}
+
+.waypoints-add-block-editor__place-lookup-status {
+	margin: 8px 0 10px;
+	color: #50575e;
+	font-size: 12px;
+	line-height: 1.4;
+}
+
+.waypoints-add-block-editor__place-lookup-results {
+	display: grid;
+	gap: 8px;
+	max-height: 18rem;
+	margin: 0 0 14px;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.waypoints-add-block-editor__place-lookup-result {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+	padding: 10px;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	background: #fff;
+}
+
+.waypoints-add-block-editor__place-lookup-result.is-selected {
+	border-color: #2271b1;
+	background: #f0f6fc;
+	box-shadow: inset 3px 0 0 #2271b1;
+}
+
+.waypoints-add-block-editor__place-lookup-copy {
+	display: grid;
+	gap: 3px;
+	min-width: 0;
+}
+
+.waypoints-add-block-editor__place-lookup-label {
+	color: #1d2327;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+}
+
+.waypoints-add-block-editor__place-lookup-address {
+	color: #646970;
+	font-size: 12px;
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+}
+
+.waypoints-add-block-editor__place-lookup-result-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.waypoints-add-block-editor__place-lookup-result-button {
+	min-width: 4.5rem;
+	justify-content: center;
+}
+
+.waypoints-add-block-editor__selected-badge {
+	margin-right: auto;
+	color: #2271b1;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.waypoints-add-block-editor__selected-place {
+	display: grid;
+	gap: 3px;
+	margin: 0 0 16px;
+	padding: 10px;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	background: #f6f7f7;
+}
+
+.waypoints-add-block-editor__selected-place-label {
+	color: #1d2327;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.35;
+}
+
+.waypoints-add-block-editor__selected-place-value {
+	color: #50575e;
+	font-size: 12px;
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+}

@@ -8,7 +8,11 @@ defined( 'ABSPATH' ) || exit;
 final class FrontendAssets {
 	public const STYLE_HANDLE = 'waypoints';
 	public const SCRIPT_HANDLE = 'waypoints';
+	public const CROSS_PAGE_STYLE_HANDLE = 'waypoints-cross-page';
+	public const CROSS_PAGE_SCRIPT_HANDLE = 'waypoints-cross-page';
 	public const BLOCK_EDITOR_SCRIPT_HANDLE = 'waypoints-block-editor';
+	public const ADD_TO_WAYPOINTS_BLOCK_EDITOR_SCRIPT_HANDLE = 'waypoints-add-to-waypoints-block-editor';
+	public const ADD_TO_WAYPOINTS_BLOCK_EDITOR_STYLE_HANDLE = 'waypoints-add-to-waypoints-block-editor';
 
 	public function register(): void {
 		wp_register_style(
@@ -21,6 +25,24 @@ final class FrontendAssets {
 		wp_register_script(
 			self::SCRIPT_HANDLE,
 			PLAN_YOUR_DAY_PLUGIN_URL . 'assets/js/plan.min.js',
+			[],
+			PLAN_YOUR_DAY_VERSION,
+			[
+				'in_footer' => true,
+				'strategy'  => 'defer',
+			]
+		);
+
+		wp_register_style(
+			self::CROSS_PAGE_STYLE_HANDLE,
+			PLAN_YOUR_DAY_PLUGIN_URL . 'assets/css/cross-page-waypoints.min.css',
+			[],
+			PLAN_YOUR_DAY_VERSION
+		);
+
+		wp_register_script(
+			self::CROSS_PAGE_SCRIPT_HANDLE,
+			PLAN_YOUR_DAY_PLUGIN_URL . 'assets/js/cross-page-waypoints.min.js',
 			[],
 			PLAN_YOUR_DAY_VERSION,
 			[
@@ -42,10 +64,46 @@ final class FrontendAssets {
 			PLAN_YOUR_DAY_VERSION,
 			true
 		);
+
+		wp_register_script(
+			self::ADD_TO_WAYPOINTS_BLOCK_EDITOR_SCRIPT_HANDLE,
+			PLAN_YOUR_DAY_PLUGIN_URL . 'assets/js/add-to-waypoints-block.js',
+			[
+				'wp-block-editor',
+				'wp-blocks',
+				'wp-components',
+				'wp-element',
+				'wp-i18n',
+			],
+			PLAN_YOUR_DAY_VERSION,
+			true
+		);
+
+		wp_register_style(
+			self::ADD_TO_WAYPOINTS_BLOCK_EDITOR_STYLE_HANDLE,
+			PLAN_YOUR_DAY_PLUGIN_URL . 'assets/css/add-to-waypoints-block-editor.css',
+			[],
+			PLAN_YOUR_DAY_VERSION
+		);
 	}
 
 	public function enqueue(): void {
 		wp_enqueue_style( self::STYLE_HANDLE );
 		wp_enqueue_script( self::SCRIPT_HANDLE );
+	}
+
+	public function enqueue_cross_page( array $config ): void {
+		wp_enqueue_style( self::CROSS_PAGE_STYLE_HANDLE );
+		wp_enqueue_script( self::CROSS_PAGE_SCRIPT_HANDLE );
+
+		$encoded_config = wp_json_encode( $config );
+
+		if ( is_string( $encoded_config ) ) {
+			wp_add_inline_script(
+				self::CROSS_PAGE_SCRIPT_HANDLE,
+				'window.waypointsCrossPage = ' . $encoded_config . ';',
+				'before'
+			);
+		}
 	}
 }

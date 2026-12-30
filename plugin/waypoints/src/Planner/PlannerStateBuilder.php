@@ -50,6 +50,7 @@ final class PlannerStateBuilder {
 		$loaded_result_ids         = $this->normalize_loaded_result_ids( (array) ( $request_state['loaded_result_ids'] ?? [] ) );
 		$selected_waypoint_ids     = $this->waypoint_list->normalize_ids( (array) ( $request_state['selected_waypoint_ids'] ?? [] ) );
 		$start_mode                = sanitize_key( (string) ( $request_state['start_mode'] ?? Settings::START_MODE_DEFAULT ) );
+		$travel_mode               = MapUrlBuilder::normalize_travel_mode( $request_state['travel_mode'] ?? null );
 		$custom_start              = trim( sanitize_text_field( (string) ( $request_state['custom_start'] ?? '' ) ) );
 		$include_results           = ! isset( $options['include_results'] ) || (bool) $options['include_results'];
 		$include_trip_waypoints    = ! isset( $options['include_trip_waypoints'] ) || (bool) $options['include_trip_waypoints'];
@@ -64,7 +65,9 @@ final class PlannerStateBuilder {
 
 		$messages       = [];
 		$category       = '' !== $category_key ? $category_catalog[ $category_key ] : [];
-		$search_context = $this->start_context_resolver->resolve( $start_mode, $custom_start );
+		$coordinates    = $request_state['current_coordinates'] ?? null;
+		$search_context = $this->start_context_resolver->resolve( $start_mode, $custom_start, $coordinates );
+		$is_current     = $search_context['use_current_handoff'];
 		$messages       = array_merge( $messages, $search_context['messages'] );
 		$active_search_term  = '' !== $requested_category_search
 			? $requested_category_search
@@ -72,9 +75,10 @@ final class PlannerStateBuilder {
 		$active_search_label = '' !== $requested_category_search
 			? $requested_category_search
 			: trim( sanitize_text_field( (string) ( $category['label'] ?? '' ) ) );
-		$search_query        = '' !== $active_search_term
-			? $this->map_url_builder->build_search_query( $active_search_term, $search_context['search_area'] )
-			: '';
+		// Places gets a numeric location bias. Keep the device position out of the search text.
+		$search_query = $is_current
+			? trim( (string) preg_replace( '/\s+near\s+me\s*$/i', '', $active_search_term ) )
+			: $this->map_url_builder->build_search_query( $active_search_term, $search_context['search_area'] );
 		$handoff_search_query = '' !== $active_search_term
 			? $this->map_url_builder->build_search_query( $active_search_term, $search_context['search_area'], $search_context['use_current_handoff'] )
 			: '';
@@ -97,8 +101,10 @@ final class PlannerStateBuilder {
 		$trip_count_label     = $this->settings->get_frontend_copy_value( 'trip_not_started_label' );
 		$search_results_count = 0;
 
-		if ( $include_results && '' !== $search_query ) {
-			$search_origin_coordinates = $this->geocode_search_area( $search_context['search_area'], $start_mode, $custom_start );
+		if ( $include_results && '' !== $search_query && ( ! $is_current || null !== $coordinates ) ) {
+			$search_origin_coordinates = $is_current
+				? $coordinates + [ 'custom_start_status' => '' ]
+				: $this->geocode_search_area( $search_context['search_area'], $start_mode, $custom_start );
 			$text_search_response      = $this->google_api_client->text_search(
 				$search_query,
 				$search_origin_coordinates['latitude'],
@@ -171,7 +177,7 @@ final class PlannerStateBuilder {
 			: __( 'No Google results loaded', 'waypoints-trip-planner' );
 
 		if ( $has_trip ) {
-			$route_state = $this->build_trip_route_state( $trip_waypoints, $resolved_waypoints, $search_context );
+			$route_state = $this->build_trip_route_state( $trip_waypoints, $resolved_waypoints, $search_context, $travel_mode );
 			$messages    = array_merge( $messages, $route_state['messages'] );
 
 			$trip_count_label   = $route_state['trip_count_label'];
@@ -183,15 +189,16 @@ final class PlannerStateBuilder {
 		} elseif ( $has_search ) {
 			$overview = sprintf(
 				/* translators: 1: active search label, 2: starting point summary. */
-				__( 'Browsing Google results for %1$s near %2$s. Add any result to start building a walking trip.', 'waypoints-trip-planner' ),
+				__( 'Browsing Google results for %1$s near %2$s. Add any result to start building a trip.', 'waypoints-trip-planner' ),
 				$active_search_label,
 				$search_context['handoff_summary']
 			);
 
-			if ( $this->settings->is_map_preview_enabled() ) {
+			if ( $this->settings->is_map_preview_enabled() && ( ! $is_current || null !== $coordinates ) ) {
 				$iframe_src = $this->map_url_builder->build_embed_search_url(
 					$this->settings->get_google_maps_embed_api_key(),
-					$search_query
+					$search_query,
+					$is_current ? $search_context['search_area'] : ''
 				);
 
 				if ( '' === $iframe_src ) {
@@ -231,6 +238,7 @@ final class PlannerStateBuilder {
 			'trip_waypoints'        => $trip_waypoints,
 			'has_trip'              => $has_trip,
 			'start_mode'            => $start_mode,
+			'travel_mode'           => $travel_mode,
 			'custom_start'          => $custom_start,
 			'custom_start_status'   => $search_origin_coordinates['custom_start_status'],
 			'preview_start_label'   => $search_context['preview_start_label'],
@@ -520,7 +528,7 @@ final class PlannerStateBuilder {
 		return max( 1, absint( $limit ) );
 	}
 
-	private function build_trip_route_state( array $trip_waypoints, array $resolved_waypoints, array $search_context ): array {
+	private function build_trip_route_state( array $trip_waypoints, array $resolved_waypoints, array $search_context, string $travel_mode ): array {
 		$messages            = [];
 		$trip_count          = count( $trip_waypoints );
 		$trip_count_label    = $this->count_copy( 'trip_count_single', 'trip_count_plural', $trip_count );
@@ -550,7 +558,8 @@ final class PlannerStateBuilder {
 			$iframe_src = $this->map_url_builder->build_embed_directions_url(
 				$this->settings->get_google_maps_embed_api_key(),
 				$search_context['search_area'],
-				$resolved_waypoints
+				$resolved_waypoints,
+				$travel_mode
 			);
 
 			if ( '' === $iframe_src ) {
@@ -564,7 +573,8 @@ final class PlannerStateBuilder {
 		if ( $this->settings->is_maps_handoff_enabled() ) {
 			$maps_url = $this->map_url_builder->build_directions_handoff_url(
 				$search_context['directions_origin'],
-				$resolved_waypoints
+				$resolved_waypoints,
+				$travel_mode
 			);
 		}
 

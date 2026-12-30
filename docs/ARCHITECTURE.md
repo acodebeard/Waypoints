@@ -29,6 +29,8 @@ Implemented layers:
 - `Settings`: owns defaults, sanitization, option registration, and read access.
 - `Admin`: owns the settings screen, setup notices, and cache tools.
 - `Google`: owns provider HTTP calls, field masks, result objects, and caching.
+- `Frontend`: owns shortcode/block rendering, block editor assets, frontend
+  assets, interface copy, and cross-page add-link helpers.
 - `Planner`: owns planner helper services shared by frontend rendering and REST
   endpoints.
 - `Security`: owns request/security helpers, visitor-token protection,
@@ -113,6 +115,12 @@ Planner helpers extracted so far:
 - `PlannerStateBuilder`: builds the plugin-native planner state shape used by
   shared renderers and REST endpoints.
 - `PlannerPayloadBuilder`: shapes browse and route payloads from planner state.
+- `CrossPageWaypoints`: gates the optional cross-page add-link feature, builds
+  helper URLs/markup, and enqueues the lightweight side-tab assets only when the
+  feature is enabled and the current page is not the configured planner page.
+- `AddToWaypointsBlock`: registers the generic editor block for external
+  location CTAs, handles authenticated editor-only Google Places lookup, and
+  renders the final CTA through `CrossPageWaypoints`.
 
 These services are exposed from `Plugin` so the shortcode renderer and REST
 routes share one implementation.
@@ -167,3 +175,32 @@ list in `plan.js` while the browse payload returns `nextPageToken`,
 `hasMoreResults`, `searchContextKey`, and `searchResultsError`. That keeps
 selected waypoints and route state aligned without introducing stored sessions
 or server-side persistence for pagination.
+
+## Cross-Page Waypoints
+
+Cross-page waypoints use browser `sessionStorage` under
+`waypointsTripState:v2:` followed by the WordPress home URL. The old origin-wide
+key is ignored because the originating site is unknown. This prevents accidental
+mixing, not access by other scripts on the same origin. External add links
+degrade to normal planner links when JavaScript is unavailable. With
+JavaScript, the link click stores the Place ID,
+updates a fixed side tab linking to the clean planner URL, and leaves the visitor
+on the current page. Direct waypoint parameters are consumed once. The
+planner reads the stored IDs on load and clears storage when the trip is
+cleared. Driving trips also store `travelMode: "driving"` alongside the IDs.
+An absent mode means walking.
+
+The Add to Waypoints block stores only editor-chosen metadata such as Google
+Place ID, place label, category, and button label. The block render callback
+builds the final link at request time so planner URLs follow the current
+environment and the feature gate can suppress buttons when cross-page waypoints
+are disabled.
+
+Sites can override feature availability with the filter:
+
+```text
+waypoints_cross_page_waypoints_available
+```
+
+The cross-page feature remains available only when the admin toggle is On, the
+planner page is valid, and that filter allows it.

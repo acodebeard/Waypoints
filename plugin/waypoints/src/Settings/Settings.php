@@ -49,6 +49,8 @@ final class Settings {
 			'color_mode_default'              => self::COLOR_MODE_LIGHT,
 			'map_preview_enabled'             => true,
 			'maps_handoff_enabled'            => true,
+			'cross_page_waypoints_enabled'    => false,
+			'planner_page_id'                 => 0,
 			'categories'                      => [],
 			'google_maps_embed_api_key'       => '',
 			'google_places_api_key'           => '',
@@ -70,7 +72,7 @@ final class Settings {
 
 	public static function start_mode_choices(): array {
 		return [
-			self::START_MODE_CURRENT => __( 'Current location handoff', 'waypoints-trip-planner' ),
+			self::START_MODE_CURRENT => __( 'Current location', 'waypoints-trip-planner' ),
 			self::START_MODE_DEFAULT => __( 'Default location', 'waypoints-trip-planner' ),
 			self::START_MODE_CUSTOM  => __( 'Custom starting point', 'waypoints-trip-planner' ),
 		];
@@ -127,6 +129,8 @@ final class Settings {
 			'color_mode_default'              => self::sanitize_color_mode( $raw_settings['color_mode_default'] ?? $defaults['color_mode_default'] ),
 			'map_preview_enabled'             => self::sanitize_boolean( $raw_settings['map_preview_enabled'] ?? $defaults['map_preview_enabled'] ),
 			'maps_handoff_enabled'            => self::sanitize_boolean( $raw_settings['maps_handoff_enabled'] ?? $defaults['maps_handoff_enabled'] ),
+			'cross_page_waypoints_enabled'    => self::sanitize_boolean( $raw_settings['cross_page_waypoints_enabled'] ?? $defaults['cross_page_waypoints_enabled'] ),
+			'planner_page_id'                 => absint( $raw_settings['planner_page_id'] ?? $defaults['planner_page_id'] ),
 			'categories'                      => self::sanitize_categories( $raw_settings['categories'] ?? $defaults['categories'] ),
 			'google_maps_embed_api_key'       => self::sanitize_api_key( $raw_settings['google_maps_embed_api_key'] ?? '' ),
 			'google_places_api_key'           => self::sanitize_api_key( $raw_settings['google_places_api_key'] ?? '' ),
@@ -683,6 +687,18 @@ final class Settings {
 		$settings = $this->get_all();
 
 		return $settings['maps_handoff_enabled'];
+	}
+
+	public function is_cross_page_waypoints_enabled(): bool {
+		$settings = $this->get_all();
+
+		return $settings['cross_page_waypoints_enabled'];
+	}
+
+	public function get_planner_page_id(): int {
+		$settings = $this->get_all();
+
+		return $settings['planner_page_id'];
 	}
 
 	public function get_saved_categories(): array {

@@ -15,6 +15,8 @@ $GLOBALS['plan_your_day_browser_registered_styles'] = [];
 $GLOBALS['plan_your_day_browser_registered_scripts'] = [];
 $GLOBALS['plan_your_day_browser_enqueued_styles']   = [];
 $GLOBALS['plan_your_day_browser_enqueued_scripts']  = [];
+$GLOBALS['plan_your_day_browser_inline_scripts']    = [];
+$GLOBALS['plan_your_day_browser_queried_object_id'] = 0;
 $GLOBALS['plan_your_day_browser_unique_id']         = 0;
 
 plan_your_day_browser_load_state();
@@ -22,6 +24,12 @@ register_shutdown_function( 'plan_your_day_browser_persist_state' );
 
 if ( ! function_exists( 'esc_html' ) ) {
 	function esc_html( string $text ): string {
+		return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+	}
+}
+
+if ( ! function_exists( 'esc_textarea' ) ) {
+	function esc_textarea( string $text ): string {
 		return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
 	}
 }
@@ -49,6 +57,14 @@ if ( ! function_exists( 'esc_attr' ) ) {
 if ( ! function_exists( 'esc_url' ) ) {
 	function esc_url( string $url ): string {
 		return htmlspecialchars( trim( $url ), ENT_QUOTES, 'UTF-8' );
+	}
+}
+
+if ( ! function_exists( 'sanitize_html_class' ) ) {
+	function sanitize_html_class( string $class, string $fallback = '' ): string {
+		$sanitized = preg_replace( '/[^A-Za-z0-9_-]/', '', $class );
+
+		return is_string( $sanitized ) && '' !== $sanitized ? $sanitized : $fallback;
 	}
 }
 
@@ -104,14 +120,6 @@ if ( ! function_exists( 'number_format_i18n' ) ) {
 	}
 }
 
-if ( ! function_exists( 'current_user_can' ) ) {
-	function current_user_can( string $capability ): bool {
-		unset( $capability );
-
-		return false;
-	}
-}
-
 if ( ! function_exists( 'admin_url' ) ) {
 	function admin_url( string $path = '' ): string {
 		return plan_your_day_browser_join_url( plan_your_day_browser_base_url() . '/wp-admin', $path );
@@ -120,7 +128,7 @@ if ( ! function_exists( 'admin_url' ) ) {
 
 if ( ! function_exists( 'home_url' ) ) {
 	function home_url( string $path = '' ): string {
-		return plan_your_day_browser_join_url( plan_your_day_browser_base_url(), $path );
+		return plan_your_day_browser_join_url( plan_your_day_browser_base_url() . ( $GLOBALS['plan_your_day_browser_home_path'] ?? '' ), $path );
 	}
 }
 
@@ -132,15 +140,24 @@ if ( ! function_exists( 'rest_url' ) ) {
 
 if ( ! function_exists( 'get_queried_object_id' ) ) {
 	function get_queried_object_id(): int {
-		return 0;
+		return (int) ( $GLOBALS['plan_your_day_browser_queried_object_id'] ?? 0 );
 	}
 }
 
 if ( ! function_exists( 'get_permalink' ) ) {
 	function get_permalink( int $post_id ): string|false {
-		unset( $post_id );
+		$permalinks = [
+			42 => plan_your_day_browser_base_url() . '/planner',
+			77 => plan_your_day_browser_base_url() . '/external',
+		];
 
-		return false;
+		return $permalinks[ $post_id ] ?? false;
+	}
+}
+
+if ( ! function_exists( 'get_post_status' ) ) {
+	function get_post_status( int $post_id ): string|false {
+		return 42 === $post_id || 77 === $post_id ? 'publish' : false;
 	}
 }
 
@@ -192,6 +209,14 @@ if ( ! function_exists( 'wp_enqueue_script' ) ) {
 	}
 }
 
+if ( ! function_exists( 'wp_add_inline_script' ) ) {
+	function wp_add_inline_script( string $handle, string $data, string $position = 'after' ): bool {
+		$GLOBALS['plan_your_day_browser_inline_scripts'][ $handle ][ $position ][] = $data;
+
+		return true;
+	}
+}
+
 function plan_your_day_browser_base_url(): string {
 	$base_url = getenv( 'PLAN_YOUR_DAY_BROWSER_BASE_URL' );
 
@@ -228,8 +253,11 @@ function plan_your_day_browser_default_options(): array {
 	$defaults['default_location_address']  = 'Test Harbor';
 	$defaults['default_location_latitude'] = '37.7749';
 	$defaults['default_location_longitude'] = '-122.4194';
+	$defaults['allowed_start_modes'][]     = 'current';
 	$defaults['map_preview_enabled']       = false;
 	$defaults['maps_handoff_enabled']      = true;
+	$defaults['cross_page_waypoints_enabled'] = false;
+	$defaults['planner_page_id']           = 0;
 	$defaults['categories']                = \Acodebeard\PlanYourDay\Settings\Settings::default_categories();
 
 	return $defaults;
@@ -247,12 +275,12 @@ function plan_your_day_browser_seed_state(): array {
 	];
 }
 
-function plan_your_day_browser_load_state(): void {
+function plan_your_day_browser_load_state( bool $reset = false ): void {
 	$seed_state = plan_your_day_browser_seed_state();
 	$state      = $seed_state;
 	$state_file = plan_your_day_browser_state_file();
 
-	if ( is_file( $state_file ) ) {
+	if ( ! $reset && is_file( $state_file ) ) {
 		$decoded = json_decode( (string) file_get_contents( $state_file ), true );
 
 		if ( is_array( $decoded ) ) {
@@ -293,13 +321,7 @@ function plan_your_day_browser_persist_state(): void {
 }
 
 function plan_your_day_browser_reset_state(): void {
-	$state_file = plan_your_day_browser_state_file();
-
-	if ( is_file( $state_file ) ) {
-		unlink( $state_file );
-	}
-
-	plan_your_day_browser_load_state();
+	plan_your_day_browser_load_state( true );
 }
 
 function plan_your_day_browser_render_styles(): string {
@@ -326,8 +348,13 @@ function plan_your_day_browser_render_styles(): string {
 function plan_your_day_browser_render_scripts(): string {
 	$markup = '';
 
-	foreach ( (array) ( $GLOBALS['plan_your_day_browser_enqueued_scripts'] ?? [] ) as $script ) {
+	foreach ( (array) ( $GLOBALS['plan_your_day_browser_enqueued_scripts'] ?? [] ) as $handle => $script ) {
 		$src = plan_your_day_browser_versioned_src( (string) ( $script['src'] ?? '' ), $script['ver'] ?? false );
+		$inline_scripts = (array) ( $GLOBALS['plan_your_day_browser_inline_scripts'][ $handle ] ?? [] );
+
+		foreach ( (array) ( $inline_scripts['before'] ?? [] ) as $inline_script ) {
+			$markup .= sprintf( "<script>%s</script>\n", $inline_script );
+		}
 
 		if ( '' === $src ) {
 			continue;
@@ -345,6 +372,10 @@ function plan_your_day_browser_render_scripts(): string {
 			esc_url( $src ),
 			[] === $attributes ? '' : ' ' . implode( ' ', $attributes )
 		);
+
+		foreach ( (array) ( $inline_scripts['after'] ?? [] ) as $inline_script ) {
+			$markup .= sprintf( "<script>%s</script>\n", $inline_script );
+		}
 	}
 
 	return $markup;

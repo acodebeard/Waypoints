@@ -81,11 +81,9 @@ final class GoogleApiClient implements GoogleApiClientInterface {
 		DebugLogger::log(
 			'google.text_search.request',
 			[
-				'query'            => $query,
-				'origin_latitude'  => $origin_latitude,
-				'origin_longitude' => $origin_longitude,
-				'page_token'       => $page_token,
-				'request_body'     => $request_body,
+				'query'             => $query,
+				'has_location_bias' => isset( $request_body['locationBias'] ),
+				'page_token'        => $page_token,
 			]
 		);
 

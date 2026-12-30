@@ -79,15 +79,15 @@ namespace {
 		}
 	}
 
-	if ( ! function_exists( 'current_user_can' ) ) {
-		function current_user_can( string $capability ): bool {
-			return 'manage_options' === $capability && ! empty( $GLOBALS['plan_your_day_test_can_manage_options'] );
-		}
-	}
-
 	if ( ! function_exists( 'admin_url' ) ) {
 		function admin_url( string $path = '' ): string {
 			return 'https://example.test/wp-admin/' . ltrim( $path, '/' );
+		}
+	}
+
+	if ( ! function_exists( 'home_url' ) ) {
+		function home_url( string $path = '' ): string {
+			return 'https://example.test' . $path;
 		}
 	}
 

@@ -6,8 +6,9 @@ day-trip planners with Google Maps and Places data. The plugin source lives in
 
 ## Status
 
-The latest published release is **v1.0**. The v1.0 milestone completes the MVP
-release-readiness pass for a reusable WordPress.org submission candidate.
+The **v1.1 release candidate** adds driving directions, optional cross-page
+waypoints, and permission-based location lookup for nearby searches and map
+previews. Walking remains the default.
 
 Completed foundation work includes:
 
@@ -64,12 +65,16 @@ and WordPress Plugin Check.
 
 - `plugin/waypoints/` contains the WordPress plugin source.
 - The root PHP bootstrap file contains the WordPress plugin headers.
+- `plugin/waypoints/readme.txt` is the canonical WordPress.org plugin readme.
+- `plugin/waypoints/readme.html` is a formatted source preview of that readme.
 - `plugin/waypoints/src/` contains namespaced plugin classes.
 - `plugin/waypoints/src/Settings/` contains option defaults and
   sanitization.
 - `plugin/waypoints/src/Admin/` contains the settings UI.
 - `plugin/waypoints/src/Google/` contains Google API client and cache
   classes.
+- `assets/` contains WordPress.org plugin-directory listing artwork, such as
+  icons and screenshots. These are not plugin runtime assets.
 - `docs/` contains installation, usage, admin, release, architecture, settings,
   security, troubleshooting, and historical planning notes for the plugin.
 
@@ -123,13 +128,13 @@ From `plugin/waypoints/`, build an installable WordPress admin zip with:
 ./tools/build-release-zip.sh
 ```
 
-The script creates `dist/waypoints-trip-planner-1.0.2.zip` at the repository root,
+The script creates `dist/waypoints-trip-planner-1.1.zip` at the repository root,
 installs production-only Composer autoload files into a temporary staging copy,
 and packages the final artifact with a top-level `waypoints-trip-planner/` directory
 suitable for **Plugins > Add New > Upload Plugin**.
 
-See [docs/RELEASES.md](docs/RELEASES.md) for the full manual GitHub release
-workflow and the metadata that needs to stay aligned.
+See [docs/RELEASES.md](docs/RELEASES.md) for GitHub review, package checks,
+and the WordPress.org SVN release process.
 
 ## WordPress.org Submission Readiness
 
@@ -142,6 +147,12 @@ smoke coverage, WordPress Plugin Check against the packaged artifact, and a
 repo-local metadata check. The metadata check intentionally expects
 **Waypoints: Trip Planner** to use the permanent WordPress.org slug and text
 domain `waypoints-trip-planner`.
+
+Readme-only WordPress.org listing updates may touch
+`plugin/waypoints/readme.txt`, `plugin/waypoints/readme.html`, and the root
+`assets/` directory without changing plugin runtime code. Keep those files in
+sync, but do not place plugin-directory icons or screenshots in
+`plugin/waypoints/assets/`.
 
 ## Configuration
 

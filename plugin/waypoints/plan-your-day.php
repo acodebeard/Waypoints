@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Waypoints: Trip Planner
- * Description: A configurable day planning plugin for WordPress.
- * Version: 1.0.2
+ * Description: Help visitors find places, arrange stops, and open walking or driving directions in Google Maps.
+ * Version: 1.1
  * Requires at least: 6.8
  * Requires PHP: 8.2
  * Author: acodebeard
@@ -15,7 +15,7 @@ declare( strict_types=1 );
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'PLAN_YOUR_DAY_VERSION', '1.0.2' );
+define( 'PLAN_YOUR_DAY_VERSION', '1.1' );
 define( 'PLAN_YOUR_DAY_SCHEMA_VERSION', 5 );
 define( 'PLAN_YOUR_DAY_PLUGIN_FILE', __FILE__ );
 define( 'PLAN_YOUR_DAY_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
@@ -29,6 +29,7 @@ if ( ! is_readable( $plan_your_day_autoload ) ) {
 	return;
 }
 require_once $plan_your_day_autoload;
+require_once PLAN_YOUR_DAY_PLUGIN_DIR . 'src/Frontend/cross-page-functions.php';
 
 register_activation_hook( __FILE__, [ \Acodebeard\PlanYourDay\Activator::class, 'activate' ] );
 register_deactivation_hook( __FILE__, [ \Acodebeard\PlanYourDay\Deactivator::class, 'deactivate' ] );

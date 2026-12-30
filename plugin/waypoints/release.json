@@ -1,9 +1,9 @@
 {
     "name": "Waypoints: Trip Planner",
     "slug": "waypoints-trip-planner",
-    "version": "1.0.2",
+    "version": "1.1",
     "schemaVersion": 5,
-    "artifact": "../../dist/waypoints-trip-planner-1.0.2.zip",
+    "artifact": "../../dist/waypoints-trip-planner-1.1.zip",
     "distribution": "github-release-zip",
     "notes": "Installable WordPress admin zip built from this source repository with Composer production autoload files included."
 }

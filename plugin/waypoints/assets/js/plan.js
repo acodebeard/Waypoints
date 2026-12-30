@@ -31,14 +31,6 @@
     }
   };
 
-  const escapeHtml = (value) =>
-    String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
-
   const formatTemplate = (template, replacements = {}) => {
     let output = String(template || '');
 
@@ -58,6 +50,7 @@
         Object.entries(value).map(([entryKey, entryValue]) => {
           const lowerKey = String(entryKey).toLowerCase();
           const shouldRedact =
+            lowerKey === 'iframesrc' ||
             lowerKey.includes('token') ||
             lowerKey.includes('api_key') ||
             lowerKey.includes('authorization') ||
@@ -94,6 +87,81 @@
     }
 
     return value.map((item) => String(item ?? '')).filter(Boolean);
+  };
+
+  const normalizeWaypointIds = (value) => {
+    const waypointIds = [];
+
+    toStringArray(value).forEach((waypointId) => {
+      const sanitizedWaypointId = waypointId.replace(/[^A-Za-z0-9_-]/g, '').trim();
+
+      if (sanitizedWaypointId && !waypointIds.includes(sanitizedWaypointId)) {
+        waypointIds.push(sanitizedWaypointId);
+      }
+    });
+
+    return waypointIds;
+  };
+
+  const mergeWaypointIds = (...waypointIdLists) => {
+    const waypointIds = [];
+
+    waypointIdLists.forEach((waypointIdList) => {
+      normalizeWaypointIds(waypointIdList).forEach((waypointId) => {
+        if (!waypointIds.includes(waypointId)) {
+          waypointIds.push(waypointId);
+        }
+      });
+    });
+
+    return waypointIds;
+  };
+
+  const waypointIdsMatch = (left, right) => {
+    const leftIds = normalizeWaypointIds(left);
+    const rightIds = normalizeWaypointIds(right);
+
+    return leftIds.length === rightIds.length && leftIds.every((waypointId, index) => waypointId === rightIds[index]);
+  };
+
+  const getStoredTrip = (storageKey) => {
+    const empty = { selectedWaypointIds: [], travelMode: 'walking', unavailable: true };
+    if (!storageKey) {
+      return empty;
+    }
+    try {
+      const storedState = JSON.parse(window.sessionStorage.getItem(storageKey) || '{}');
+
+      return {
+        selectedWaypointIds: normalizeWaypointIds(storedState?.selectedWaypointIds),
+        travelMode: storedState?.travelMode === 'driving' ? 'driving' : 'walking',
+      };
+    } catch (error) {
+      return empty;
+    }
+  };
+
+  const saveTrip = (storageKey, waypointIds, travelMode) => {
+    if (!storageKey) {
+      return;
+    }
+    const normalizedWaypointIds = normalizeWaypointIds(waypointIds);
+
+    try {
+      if (normalizedWaypointIds.length === 0) {
+        window.sessionStorage.removeItem(storageKey);
+      } else {
+        window.sessionStorage.setItem(
+          storageKey,
+          JSON.stringify({
+            selectedWaypointIds: normalizedWaypointIds,
+            ...(travelMode === 'driving' ? { travelMode } : {}),
+          })
+        );
+      }
+    } catch (error) {
+      // Storage may be blocked by browser policy; the planner still works from form state.
+    }
   };
 
   const normalizeFilterTerm = (value) =>
@@ -225,108 +293,74 @@
       category_search: String(formData.get('category_search') || state.categorySearch || ''),
       waypoints: formData.getAll('waypoints[]').map((waypoint) => String(waypoint || '')).filter(Boolean),
       start_mode: String(formData.get('start_mode') || state.startMode || 'default'),
+      travel_mode: state.travelMode,
       custom_start: String(formData.get('custom_start') || ''),
     };
   };
 
-  const renderMessagesMarkup = (messages) => {
-    const safeMessages = Array.isArray(messages) ? messages : [];
-
-    return safeMessages
-      .map((message) => {
-        const type = String(message?.type || 'note');
-        const text = String(message?.text || '');
-        const role = type === 'warning' ? 'alert' : '';
-
-        return `<li class="plan-your-day__message plan-your-day__message--${escapeHtml(type)}"${
-          role ? ` role="${escapeHtml(role)}"` : ''
-        }>${escapeHtml(text)}</li>`;
-      })
-      .join('');
+  const setText = (element, value) => {
+    const text = String(value ?? '');
+    if (element.textContent !== text) {
+      element.textContent = text;
+    }
   };
 
-  const renderResultItemMarkup = (result, selectedWaypointIds, strings) => {
-    const placeId = String(result?.id || '');
-    const label = String(result?.label || '');
-    const address = String(result?.address || '');
-    const distanceLabel = String(result?.distance_label || '');
-    const mapsUri = String(result?.maps_uri || '');
-    const isInTrip = selectedWaypointIds.includes(placeId);
+  // Keep unchanged rows connected, including their focus and any browser state.
+  const syncPlaceRows = (list, template, idKey, places, updateRow) => {
+    const rows = new Map();
+    const ids = new Set(places.map((place) => place.id));
+    Array.from(list.children).forEach((row) => {
+      const id = row.dataset[idKey];
+      if (!ids.has(id) || rows.has(id)) {
+        row.remove();
+      } else {
+        rows.set(id, row);
+      }
+    });
 
-    return `
-      <li class="plan-your-day__result-item">
-        <div class="plan-your-day__result-copy">
-          <h4>${escapeHtml(label)}</h4>
-          ${distanceLabel ? `<p class="plan-your-day__result-distance">${escapeHtml(distanceLabel)}</p>` : ''}
-          <p class="plan-your-day__result-meta">${escapeHtml(address)}</p>
-        </div>
-        <div class="plan-your-day__result-tools">
-          ${mapsUri
-            ? `<a class="plan-your-day__result-link" href="${escapeHtml(mapsUri)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(
-                formatTemplate(strings.viewPlaceInGoogleMapsLabel || '', { place: label })
-              )}">${escapeHtml(strings.viewInGoogleMaps || '')}</a>`
-            : ''}
-          ${isInTrip
-            ? `<span class="plan-your-day__result-added" aria-label="${escapeHtml(
-                formatTemplate(strings.alreadyInTripAria || '', { place: label })
-              )}">${escapeHtml(strings.inTrip || '')}</span>`
-            : `<button class="plan-your-day__result-add" type="submit" name="waypoints[]" value="${escapeHtml(
-                placeId
-              )}" data-plan-action="add-waypoint" data-plan-route-mutation data-place-id="${escapeHtml(placeId)}" aria-label="${escapeHtml(
-                formatTemplate(strings.addWaypointLabel || '', { place: label })
-              )}">${escapeHtml(strings.addToTrip || '')}</button>`}
-        </div>
-      </li>
-    `;
+    let next = list.firstElementChild;
+    places.forEach((place, index) => {
+      if (!ids.delete(place.id)) {
+        return;
+      }
+      const row = rows.get(place.id) || template.content.firstElementChild.cloneNode(true);
+      if (row.dataset[idKey] !== place.id) {
+        row.dataset[idKey] = place.id;
+      }
+      updateRow(row, place, index);
+      if (row !== next) {
+        list.insertBefore(row, next);
+      }
+      next = row.nextElementSibling;
+    });
+    list.hidden = places.length === 0;
   };
 
-  const renderResultsContentMarkup = (browseData, selectedWaypointIds, strings) => {
-    const searchResults = Array.isArray(browseData?.searchResults) ? browseData.searchResults : [];
+  const syncResult = (row, result, strings) => {
+    const label = result.label || '';
+    const distance = row.querySelector('.plan-your-day__result-distance');
+    const link = row.querySelector('.plan-your-day__result-link');
+    const add = row.querySelector('[data-plan-action="add-waypoint"]');
+    const added = row.querySelector('.plan-your-day__result-added');
+    const mapsUri = /^https:\/\/[^\s<>"']+$/i.test(result.maps_uri) ? result.maps_uri : '';
 
-    if (searchResults.length === 0) {
-      const emptyState = browseData?.resultsEmptyState || {};
-
-      return `
-        <div class="plan-your-day__results-empty" data-plan-results-empty>
-          <h4>${escapeHtml(emptyState.heading || '')}</h4>
-          <p>${escapeHtml(emptyState.body || '')}</p>
-        </div>
-      `;
+    setText(row.querySelector('h4'), label);
+    setText(row.querySelector('.plan-your-day__result-meta'), result.address);
+    setText(distance, result.distance_label);
+    distance.hidden = !result.distance_label;
+    link.hidden = !mapsUri;
+    if (mapsUri) {
+      link.href = mapsUri;
+      link.setAttribute('aria-label', formatTemplate(strings.viewPlaceInGoogleMapsLabel, { place: label }));
+    } else {
+      link.removeAttribute('href');
     }
 
-    return `
-      <ul class="plan-your-day__results-list" data-plan-results-list>
-        ${searchResults.map((result) => renderResultItemMarkup(result, selectedWaypointIds, strings)).join('')}
-      </ul>
-    `;
+    add.value = result.id;
+    add.dataset.placeId = result.id;
+    add.setAttribute('aria-label', formatTemplate(strings.addWaypointLabel, { place: label }));
+    added.setAttribute('aria-label', formatTemplate(strings.alreadyInTripAria, { place: label }));
   };
-
-  const renderLoadMoreMarkup = (browseData, strings, isLoadingMore = false) => {
-    if (!browseData?.hasMoreResults) {
-      return '';
-    }
-
-    const buttonLabel = isLoadingMore
-      ? String(strings.loadingMoreResults || strings.moreResultsButton || '')
-      : String(strings.moreResultsButton || '');
-
-    return `
-      <div class="plan-your-day__load-more" data-plan-load-more-wrap>
-        <button class="plan-your-day__load-more-button${isLoadingMore ? ' is-loading' : ''}" type="button" data-plan-load-more-button${
-          isLoadingMore ? ' disabled aria-disabled="true"' : ''
-        }>
-          ${escapeHtml(buttonLabel)}
-        </button>
-      </div>
-    `;
-  };
-
-  const renderResultsMarkup = (browseData, selectedWaypointIds, strings, options = {}) => `
-    <div class="plan-your-day__results-body" data-plan-results-body>
-      ${renderResultsContentMarkup(browseData, selectedWaypointIds, strings)}
-    </div>
-    ${renderLoadMoreMarkup(browseData, strings, Boolean(options.isLoadingMore))}
-  `;
 
   const getLoadedResultIds = (browseData) => {
     const loadedResultIds = [];
@@ -362,12 +396,12 @@
     });
   };
 
-  const mergeBrowseResults = (currentBrowseData, incomingBrowseData) => ({
+  const mergeBrowseResults = (currentBrowseData, incomingBrowseData, appendedResults) => ({
     ...(currentBrowseData || {}),
     ...(incomingBrowseData || {}),
     searchResults: [
       ...(Array.isArray(currentBrowseData?.searchResults) ? currentBrowseData.searchResults : []),
-      ...getAppendableSearchResults(currentBrowseData, incomingBrowseData),
+      ...appendedResults,
     ],
   });
 
@@ -381,22 +415,6 @@
     }
 
     return String(strings.resultsUpdated || '');
-  };
-
-  const renderTripHeaderMarkup = (routeData, strings) => {
-    const selectedWaypointIds = toStringArray(routeData?.selectedWaypointIds);
-    const tripCountLabel = String(routeData?.tripCountLabel || '');
-
-    return `
-      <span class="plan-your-day__count-pill" data-plan-trip-count>${escapeHtml(tripCountLabel)}</span>
-      ${
-        selectedWaypointIds.length > 0
-          ? `<button class="plan-your-day__clear-link" type="submit" name="clear_trip" value="1" data-plan-clear-trip data-plan-action="clear-trip" data-plan-route-mutation>${escapeHtml(
-              strings.clearTrip || ''
-            )}</button>`
-          : ''
-      }
-    `;
   };
 
   const getWaypointStatusLabel = (routeData, strings) => {
@@ -414,193 +432,106 @@
     );
   };
 
-  const renderTripMarkup = (routeData, strings, tripHelpId) => {
-    const tripWaypoints = Array.isArray(routeData?.tripWaypoints) ? routeData.tripWaypoints : [];
-
-    if (tripWaypoints.length === 0) {
-      const tripEmptyState = routeData?.tripEmptyState || {};
-
-      return `
-        <div class="plan-your-day__trip-empty" data-plan-trip-empty>
-          <h4>${escapeHtml(tripEmptyState.heading || strings.tripEmptyHeading || '')}</h4>
-          <p>${escapeHtml(tripEmptyState.body || strings.tripEmptyBody || '')}</p>
-        </div>
-      `;
-    }
-
-    return `
-      <ol class="plan-your-day__trip-list" data-plan-trip-list${tripHelpId ? ` aria-describedby="${escapeHtml(tripHelpId)}"` : ''}>
-        ${tripWaypoints
-          .map((waypoint, index) => {
-            const placeId = String(waypoint?.id || '');
-            const label = String(waypoint?.label || '');
-            const address = String(waypoint?.address || '');
-            const canMoveUp = index > 0;
-            const canMoveDown = index < tripWaypoints.length - 1;
-
-            return `
-              <li class="plan-your-day__trip-item" data-waypoint-id="${escapeHtml(placeId)}">
-                <div class="plan-your-day__trip-main">
-                  <span class="plan-your-day__trip-number" aria-hidden="true">${escapeHtml(String(index + 1))}</span>
-                  <div class="plan-your-day__trip-copy">
-                    <h4>${escapeHtml(label)}</h4>
-                    <p class="plan-your-day__trip-meta">${escapeHtml(address)}</p>
-                  </div>
-                </div>
-                <div class="plan-your-day__trip-tools">
-                  <button
-                    class="plan-your-day__reorder-button plan-your-day__reorder-button--up"
-                    type="${canMoveUp ? 'submit' : 'button'}"
-                    name="move_waypoint"
-                    value="${escapeHtml(`${placeId}:up`)}"
-                    data-plan-route-mutation
-                    aria-label="${escapeHtml(formatTemplate(strings.moveWaypointUpLabel || '', { place: label }))}"
-                    ${canMoveUp ? '' : 'disabled'}>
-                    ${escapeHtml(strings.moveUp || '')}
-                  </button>
-                  <button
-                    class="plan-your-day__reorder-button plan-your-day__reorder-button--down"
-                    type="${canMoveDown ? 'submit' : 'button'}"
-                    name="move_waypoint"
-                    value="${escapeHtml(`${placeId}:down`)}"
-                    data-plan-route-mutation
-                    aria-label="${escapeHtml(formatTemplate(strings.moveWaypointDownLabel || '', { place: label }))}"
-                    ${canMoveDown ? '' : 'disabled'}>
-                    ${escapeHtml(strings.moveDown || '')}
-                  </button>
-                  <button type="submit" name="remove_waypoint" value="${escapeHtml(
-                    placeId
-                  )}" data-plan-action="remove-waypoint" data-plan-route-mutation data-place-id="${escapeHtml(placeId)}">
-                    ${escapeHtml(formatTemplate(strings.removeWaypointLabel || '', { place: label }))}
-                  </button>
-                </div>
-              </li>
-            `;
-          })
-          .join('')}
-      </ol>
-    `;
-  };
-
   const syncHiddenInputs = (refs, state) => {
     if (refs.categoryInput) {
       refs.categoryInput.value = state.category || '';
     }
 
-    if (!refs.waypointInputs) {
+    const inputs = refs.waypointInputs;
+    if (!inputs) {
       return;
     }
 
-    refs.waypointInputs.innerHTML = toStringArray(state.route?.selectedWaypointIds)
-      .map(
-        (waypointId) =>
-          `<input type="hidden" name="waypoints[]" value="${escapeHtml(waypointId)}" data-plan-waypoint-input>`
-      )
-      .join('');
+    const ids = toStringArray(state.route?.selectedWaypointIds);
+    ids.forEach((id, index) => {
+      let input = inputs.children[index];
+      if (!input) {
+        input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'waypoints[]';
+        input.dataset.planWaypointInput = '';
+        inputs.append(input);
+      }
+      if (input.value !== id) {
+        input.value = id;
+      }
+    });
+    while (inputs.childElementCount > ids.length) {
+      inputs.lastElementChild.remove();
+    }
   };
 
   const renderMessages = (refs, messages) => {
-    if (!refs.messages) {
+    const list = refs.messages;
+    if (!list) {
       return;
     }
 
-    const safeMessages = Array.isArray(messages) ? messages : [];
-    refs.messages.hidden = safeMessages.length === 0;
-    refs.messages.innerHTML = renderMessagesMarkup(safeMessages);
-  };
-
-  const hasResultsPanelContent = (panel) =>
-    panel instanceof HTMLElement && panel.querySelector('[data-plan-results-list], [data-plan-results-empty]') instanceof HTMLElement;
-
-  const appendResultsToPanel = (panel, appendedResults, selectedWaypointIds, strings) => {
-    if (!(panel instanceof HTMLElement) || !Array.isArray(appendedResults) || appendedResults.length === 0) {
-      return false;
-    }
-
-    const resultsList = panel.querySelector('[data-plan-results-list]');
-
-    if (!(resultsList instanceof HTMLElement)) {
-      return false;
-    }
-
-    const emptyState = panel.querySelector('[data-plan-results-empty]');
-
-    if (emptyState instanceof HTMLElement) {
-      emptyState.remove();
-    }
-
-    resultsList.insertAdjacentHTML(
-      'beforeend',
-      appendedResults.map((result) => renderResultItemMarkup(result, selectedWaypointIds, strings)).join('')
-    );
-
-    return true;
-  };
-
-  const syncLoadMoreMarkup = (panel, browseData, strings, isLoadingMore) => {
-    if (!(panel instanceof HTMLElement)) {
-      return;
-    }
-
-    const existingControl = panel.querySelector('[data-plan-load-more-wrap]');
-    const nextMarkup = renderLoadMoreMarkup(browseData, strings, isLoadingMore);
-
-    if (!nextMarkup) {
-      if (existingControl instanceof HTMLElement) {
-        existingControl.remove();
+    const items = Array.isArray(messages) ? messages : [];
+    list.hidden = items.length === 0;
+    items.forEach((message, index) => {
+      const type = message.type === 'warning' ? 'warning' : 'note';
+      const row = list.children[index] || document.createElement('li');
+      row.className = 'plan-your-day__message plan-your-day__message--' + type;
+      if (type === 'warning') {
+        row.setAttribute('role', 'alert');
+      } else {
+        row.removeAttribute('role');
       }
-
-      return;
+      setText(row, message.text);
+      if (!row.parentNode) {
+        list.append(row);
+      }
+    });
+    while (list.childElementCount > items.length) {
+      list.lastElementChild.remove();
     }
-
-    if (existingControl instanceof HTMLElement) {
-      existingControl.outerHTML = nextMarkup;
-      return;
-    }
-
-    panel.insertAdjacentHTML('beforeend', nextMarkup);
   };
 
-  const renderResultsPanel = (panel, browseData, selectedWaypointIds, strings, options = {}) => {
-    if (!(panel instanceof HTMLElement)) {
-      return;
+  const renderResultsPanel = (refs, panel, state, strings) => {
+    // One search is active at a time. Move its server-rendered shell only
+    // when changing categories, not on collapse, pagination or trip edits.
+    if (refs.resultsBody.parentNode !== panel) {
+      panel.append(refs.resultsBody);
     }
 
-    const appendResults = Boolean(options.appendResults);
-    const appendedResults = Array.isArray(options.appendedResults) ? options.appendedResults : [];
+    const browse = state.browse;
+    const results = browse.searchResults || [];
+    const selected = new Set(state.route.selectedWaypointIds);
+    syncPlaceRows(refs.resultsList, refs.resultTemplate, 'resultId', results, (row, result) => {
+      const inTrip = selected.has(result.id);
+      if (refs.renderedResults.get(row) !== result) {
+        syncResult(row, result, strings);
+        refs.renderedResults.set(row, result);
+      }
+      const add = row.querySelector('[data-plan-action="add-waypoint"]');
+      if (add.hidden !== inTrip) {
+        add.hidden = inTrip;
+        row.querySelector('.plan-your-day__result-added').hidden = !inTrip;
+      }
+    });
 
-    if (!appendResults) {
-      panel.innerHTML = renderResultsMarkup(browseData, selectedWaypointIds, strings, options);
-      return;
+    refs.resultsEmpty.hidden = results.length > 0;
+    if (!results.length) {
+      setText(refs.resultsEmpty.querySelector('h4'), browse.resultsEmptyState?.heading);
+      setText(refs.resultsEmpty.querySelector('p'), browse.resultsEmptyState?.body);
     }
 
-    if (appendedResults.length > 0 && appendResultsToPanel(panel, appendedResults, selectedWaypointIds, strings)) {
-      syncLoadMoreMarkup(panel, browseData, strings, Boolean(options.isLoadingMore));
-      return;
-    }
-
-    if (appendedResults.length === 0 && hasResultsPanelContent(panel)) {
-      syncLoadMoreMarkup(panel, browseData, strings, Boolean(options.isLoadingMore));
-      return;
-    }
-
-    panel.innerHTML = renderResultsMarkup(browseData, selectedWaypointIds, strings, options);
+    refs.loadMoreWrap.hidden = !browse.hasMoreResults;
+    const button = refs.loadMoreButton;
+    button.classList.toggle('is-loading', state.isLoadingMore);
+    button.disabled = state.isLoadingMore;
+    setText(button, state.isLoadingMore ? strings.loadingMoreResults : strings.moreResultsButton);
   };
 
-  const renderCategoryPanels = (refs, state, strings, options = {}) => {
+  const renderCategoryPanels = (refs, state, strings) => {
     const activeCategory = state.category || '';
     const expandedCategory = state.expandedCategory || '';
-    const selectedWaypointIds = toStringArray(state.route?.selectedWaypointIds);
     const browseData = state.browse || {};
     const hasCustomSearch = Boolean(browseData.hasSearch) && !activeCategory;
     const shouldShowCustomResults = hasCustomSearch || refs.categoryButtons.length === 0;
     const isCustomResultsExpanded =
       (hasCustomSearch && Boolean(state.customResultsExpanded)) || (!hasCustomSearch && refs.categoryButtons.length === 0);
-    const panelRenderOptions = {
-      appendResults: Boolean(options.appendResults),
-      appendedResults: Array.isArray(options.appendedResults) ? options.appendedResults : [],
-      isLoadingMore: Boolean(options.isLoadingMore),
-    };
 
     refs.categoryButtons.forEach((button) => {
       const categoryKey = button.getAttribute('data-category-key') || '';
@@ -621,13 +552,8 @@
 
       region.hidden = !isActive;
 
-      if (panel instanceof HTMLElement) {
-        if (!isActive) {
-          panel.innerHTML = '';
-          return;
-        }
-
-        renderResultsPanel(panel, browseData, selectedWaypointIds, strings, panelRenderOptions);
+      if (panel && isActive) {
+        renderResultsPanel(refs, panel, state, strings);
       }
     });
 
@@ -645,49 +571,79 @@
     }
 
     if (refs.customResultsHeading) {
-      refs.customResultsHeading.textContent = hasCustomSearch
+      setText(refs.customResultsHeading, hasCustomSearch
         ? formatTemplate(strings.searchResultsFor || '', { search: browseData.categoryLabel || '' })
-        : String(browseData?.resultsEmptyState?.heading || '');
+        : browseData?.resultsEmptyState?.heading);
     }
 
     if (refs.customResultsDescription) {
-      refs.customResultsDescription.textContent = hasCustomSearch
-        ? String(strings.customSearchResultsDescription || '')
-        : String(browseData?.resultsEmptyState?.body || '');
+      setText(refs.customResultsDescription, hasCustomSearch
+        ? strings.customSearchResultsDescription
+        : browseData?.resultsEmptyState?.body);
     }
 
-    if (refs.customResultsPanel) {
-      if (!isCustomResultsExpanded) {
-        refs.customResultsPanel.innerHTML = '';
-      } else if (hasCustomSearch) {
-        renderResultsPanel(refs.customResultsPanel, browseData, selectedWaypointIds, strings, panelRenderOptions);
-      } else {
-        refs.customResultsPanel.innerHTML = renderResultsMarkup(browseData, selectedWaypointIds, strings, {
-          isLoadingMore: false,
-        });
-      }
+    if (refs.customResultsPanel && isCustomResultsExpanded) {
+      renderResultsPanel(refs, refs.customResultsPanel, state, strings);
     }
   };
 
   const renderTrip = (refs, state, strings) => {
-    if (refs.tripHeaderActions) {
-      refs.tripHeaderActions.innerHTML = renderTripHeaderMarkup(state.route, strings);
+    const route = state.route;
+    const waypoints = route.tripWaypoints || [];
+    setText(refs.tripCount, route.tripCountLabel);
+    refs.clearTrip.hidden = !route.selectedWaypointIds?.length;
+    refs.tripEmpty.hidden = waypoints.length > 0;
+    if (!waypoints.length) {
+      setText(refs.tripEmpty.querySelector('h4'), route.tripEmptyState?.heading || strings.tripEmptyHeading);
+      setText(refs.tripEmpty.querySelector('p'), route.tripEmptyState?.body || strings.tripEmptyBody);
     }
 
-    if (refs.tripRegion) {
-      refs.tripRegion.innerHTML = renderTripMarkup(
-        state.route,
-        strings,
-        refs.tripRegion.getAttribute('data-plan-trip-help-id') || ''
-      );
+    syncPlaceRows(refs.tripList, refs.waypointTemplate, 'waypointId', waypoints, (row, waypoint, index) => {
+      const place = waypoint.label || '';
+      setText(row.querySelector('.plan-your-day__trip-number'), index + 1);
+      setText(row.querySelector('h4'), place);
+      setText(row.querySelector('.plan-your-day__trip-meta'), waypoint.address);
+
+      const syncMove = (direction, label, disabled) => {
+        const button = row.querySelector('.plan-your-day__reorder-button--' + direction);
+        button.type = disabled ? 'button' : 'submit';
+        button.value = waypoint.id + ':' + direction;
+        button.disabled = disabled;
+        button.setAttribute('aria-label', formatTemplate(label, { place }));
+      };
+      syncMove('up', strings.moveWaypointUpLabel, index === 0);
+      syncMove('down', strings.moveWaypointDownLabel, index === waypoints.length - 1);
+
+      const remove = row.querySelector('[data-plan-action="remove-waypoint"]');
+      remove.value = waypoint.id;
+      remove.dataset.placeId = waypoint.id;
+      setText(remove, formatTemplate(strings.removeWaypointLabel, { place }));
+    });
+  };
+
+  // Apply the latest choice even if a pending route response used the previous mode.
+  const withTravelMode = (source, parameter, mode) => {
+    if (!source) {
+      return '';
+    }
+
+    try {
+      const url = new URL(source);
+      if (!url.searchParams.has(parameter) || url.searchParams.get(parameter) === mode) {
+        return source;
+      }
+      url.searchParams.set(parameter, mode);
+      return url.toString();
+    } catch (error) {
+      return '';
     }
   };
 
   const renderPreview = (refs, state, strings) => {
     const routeData = state.route || {};
-    const iframeSrc = String(routeData.iframeSrc || '');
+    const iframeSrc = withTravelMode(routeData.iframeSrc, 'mode', state.travelMode);
     const emptyPreviewState = routeData.emptyPreviewState || {};
-    const mapsUrl = String(routeData.mapsUrl || '');
+    const mapsUrl = withTravelMode(routeData.mapsUrl, 'travelmode', state.travelMode);
     const hasSelectedWaypoints = toStringArray(routeData.selectedWaypointIds).length > 0;
 
     renderMessages(refs, routeData.messages);
@@ -696,29 +652,33 @@
       refs.mapWrap.hidden = iframeSrc === '';
     }
 
-    if (refs.iframe) {
-      refs.iframe.src = iframeSrc;
+    if (refs.iframe && (refs.iframe.getAttribute('src') || '') !== iframeSrc) {
+      if (iframeSrc) {
+        refs.iframe.src = iframeSrc;
+      } else {
+        refs.iframe.removeAttribute('src');
+      }
     }
 
     if (refs.previewEmpty) {
-      refs.previewEmpty.hidden = iframeSrc !== '';
+      refs.previewEmpty.hidden = iframeSrc !== '' || Boolean(routeData.needsRefresh);
     }
 
     if (refs.previewEmptyHeading) {
-      refs.previewEmptyHeading.textContent = String(emptyPreviewState.heading || '');
+      setText(refs.previewEmptyHeading, emptyPreviewState.heading);
     }
 
     if (refs.previewEmptyBody) {
-      refs.previewEmptyBody.textContent = String(emptyPreviewState.body || '');
+      setText(refs.previewEmptyBody, emptyPreviewState.body);
     }
 
     if (refs.summaryCount) {
-      refs.summaryCount.textContent = String(routeData.tripCountLabel || '');
+      setText(refs.summaryCount, routeData.tripCountLabel);
       refs.summaryCount.hidden = hasSelectedWaypoints;
     }
 
     if (refs.openLinkLabel) {
-      refs.openLinkLabel.textContent = String(routeData.mapsLinkLabel || '');
+      setText(refs.openLinkLabel, routeData.mapsLinkLabel);
     }
 
     if (refs.openLink) {
@@ -744,56 +704,7 @@
       return;
     }
 
-    refs.waypointStatus.textContent = getWaypointStatusLabel(state.route, strings);
-  };
-
-  const focusElement = (element) => {
-    if (!(element instanceof HTMLElement) || typeof element.focus !== 'function') {
-      return false;
-    }
-
-    element.focus();
-
-    return document.activeElement === element;
-  };
-
-  const buildRouteFocusRequest = (submitter) => {
-    if (!(submitter instanceof HTMLButtonElement)) {
-      return null;
-    }
-
-    if (submitter.matches('[data-plan-action="add-waypoint"]')) {
-      return {
-        action: 'add-waypoint',
-        placeId: submitter.getAttribute('data-place-id') || submitter.value || '',
-      };
-    }
-
-    if (submitter.matches('[data-plan-action="remove-waypoint"]')) {
-      return {
-        action: 'remove-waypoint',
-        placeId: submitter.getAttribute('data-place-id') || submitter.value || '',
-      };
-    }
-
-    if (submitter.matches('[data-plan-clear-trip]')) {
-      return {
-        action: 'clear-trip',
-        placeId: '',
-      };
-    }
-
-    if (submitter.name === 'move_waypoint' && submitter.value) {
-      const [placeId, direction] = String(submitter.value).split(':', 2);
-
-      return {
-        action: 'move-waypoint',
-        placeId: placeId || '',
-        direction: direction || '',
-      };
-    }
-
-    return null;
+    setText(refs.waypointStatus, getWaypointStatusLabel(state.route, strings));
   };
 
   const parseWaypointMoveValue = (moveValue) => {
@@ -891,7 +802,6 @@
       url.searchParams.set('key', apiKey);
       url.searchParams.set('origin', origin);
       url.searchParams.set('destination', `place_id:${destination.id}`);
-      url.searchParams.set('mode', 'walking');
 
       if (intermediates.length > 0) {
         url.searchParams.set('waypoints', intermediates.map((waypoint) => `place_id:${waypoint.id}`).join('|'));
@@ -908,12 +818,12 @@
   const buildLocalDirectionsHandoffUrl = (currentMapsUrl, tripWaypoints) => {
     const waypoints = getValidLocalTripWaypoints(tripWaypoints);
 
-    if (waypoints.length === 0) {
+    if (!currentMapsUrl || waypoints.length === 0) {
       return '';
     }
 
     try {
-      const url = new URL(String(currentMapsUrl || 'https://www.google.com/maps/dir/'));
+      const url = new URL(currentMapsUrl);
       const origin = url.searchParams.get('origin') || '';
       const destination = waypoints[waypoints.length - 1];
       const intermediates = waypoints.slice(0, -1);
@@ -921,7 +831,6 @@
       url.searchParams.set('api', '1');
       url.searchParams.set('destination', getWaypointDirectionsLabel(destination));
       url.searchParams.set('destination_place_id', destination.id);
-      url.searchParams.set('travelmode', 'walking');
 
       if (origin) {
         url.searchParams.set('origin', origin);
@@ -944,45 +853,38 @@
   };
 
   const restoreRouteActionFocus = (refs, focusRequest) => {
-    if (!focusRequest) {
+    if (!focusRequest || document.activeElement !== document.body || !document.hasFocus()) {
       return;
     }
 
-    if (focusRequest.action === 'add-waypoint') {
+    const { button, index } = focusRequest;
+    // A temporary disabled state or a DOM move can blur a still-usable button.
+    if (button.isConnected && !button.disabled && !button.closest('[hidden]')) {
+      button.focus();
       return;
     }
 
-    const placeId = String(focusRequest.placeId || '');
-    const tripHeaderActionButton =
-      refs.tripHeaderActions?.querySelector('button:not([disabled]):not([hidden])');
-    let target = null;
-
-    if (placeId && focusRequest.action === 'move-waypoint') {
-      const direction = String(focusRequest.direction || '');
-
-      target =
-        refs.tripRegion?.querySelector(
-          `[data-waypoint-id="${placeId}"] button[name="move_waypoint"][value="${placeId}:${direction}"]`
-        ) ||
-        refs.tripRegion?.querySelector(
-          `[data-waypoint-id="${placeId}"] button[name="remove_waypoint"]`
-        );
-    } else if (focusRequest.action === 'remove-waypoint') {
-      target =
-        refs.tripRegion?.querySelector('[data-plan-trip-list] button[name="remove_waypoint"]') ||
-        tripHeaderActionButton;
-    } else if (focusRequest.action === 'clear-trip') {
-      target = tripHeaderActionButton || refs.tripHeading;
+    let target;
+    if (button.name === 'move_waypoint') {
+      target = button.closest('[data-waypoint-id]')?.querySelector('button[name="move_waypoint"]:enabled');
+    } else if (button.name === 'remove_waypoint') {
+      const rows = refs.tripList.children;
+      const neighbor = rows[index] || rows[index - 1];
+      target = neighbor?.querySelector('button[name="remove_waypoint"]');
+    } else if (button.matches('[data-plan-action="add-waypoint"]')) {
+      const available = Array.from(refs.resultsList.querySelectorAll('[data-plan-action="add-waypoint"]:enabled:not([hidden])'));
+      target = available.find((add) => button.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (!target && !refs.loadMoreWrap.hidden && !refs.loadMoreButton.disabled) {
+        target = refs.loadMoreButton;
+      }
+      target ||= available.at(-1);
     }
 
-    if (focusElement(target)) {
-      return;
-    }
-
-    focusElement(refs.tripHeading);
+    (target || refs.categorySearchInput)?.focus();
   };
 
-  const shouldRefreshBrowseRoute = (routeData) => toStringArray(routeData?.selectedWaypointIds).length === 0;
+  const shouldRefreshBrowseRoute = (routeData) =>
+    routeData?.needsRefresh || toStringArray(routeData?.selectedWaypointIds).length === 0;
 
   const syncCustomStartStatusUi = (refs, status, strings) => {
     const normalizedStatus = normalizeCustomStartStatus(status);
@@ -992,7 +894,7 @@
     }
 
     if (refs.customStartStatus instanceof HTMLElement) {
-      refs.customStartStatus.textContent = getCustomStartStatusMessage(normalizedStatus, strings);
+      setText(refs.customStartStatus, getCustomStartStatusMessage(normalizedStatus, strings));
     }
   };
 
@@ -1130,6 +1032,13 @@
       liveRegion: root.querySelector('[data-plan-live-region]'),
       categoryInput: root.querySelector('[data-plan-category-input]'),
       waypointInputs: root.querySelector('[data-plan-waypoint-inputs]'),
+      resultsBody: root.querySelector('[data-plan-results-body]'),
+      resultsList: root.querySelector('[data-plan-results-list]'),
+      resultsEmpty: root.querySelector('[data-plan-results-empty]'),
+      resultTemplate: root.querySelector('[data-plan-result-template]'),
+      renderedResults: new WeakMap(),
+      loadMoreWrap: root.querySelector('[data-plan-load-more-wrap]'),
+      loadMoreButton: root.querySelector('[data-plan-load-more-button]'),
       categoryButtons: Array.from(root.querySelectorAll('[data-plan-category-button]')),
       categoryItems: Array.from(root.querySelectorAll('[data-plan-category-item]')),
       categoryRegions: Array.from(root.querySelectorAll('[data-plan-category-region]')),
@@ -1143,6 +1052,8 @@
       customResultsPanel: root.querySelector('[data-plan-custom-results-panel]'),
       resultsHeading: root.querySelector('[data-plan-results-heading]'),
       startModeInputs: Array.from(root.querySelectorAll('input[name="start_mode"]')),
+      travelModeInputs: Array.from(root.querySelectorAll('input[name="travel_mode"]')),
+      locationStatus: root.querySelector('[data-plan-location-status]'),
       customStartWrap: root.querySelector('[data-plan-custom-start-wrap]'),
       customStartInput: root.querySelector('[data-plan-custom-start]'),
       customStartStatus: root.querySelector('[data-plan-custom-start-status]'),
@@ -1151,7 +1062,11 @@
       startPanel: root.querySelector('[data-plan-start-panel]'),
       colorModeToggle: root.querySelector('[data-plan-color-mode-toggle]'),
       colorModeToggleLabel: root.querySelector('[data-plan-color-mode-toggle-label]'),
-      tripHeaderActions: root.querySelector('[data-plan-trip-header-actions]'),
+      tripCount: root.querySelector('[data-plan-trip-count]'),
+      clearTrip: root.querySelector('[data-plan-clear-trip]'),
+      tripList: root.querySelector('[data-plan-trip-list]'),
+      tripEmpty: root.querySelector('[data-plan-trip-empty]'),
+      waypointTemplate: root.querySelector('[data-plan-waypoint-template]'),
       tripHeading: root.querySelector('[data-plan-trip-heading]'),
       tripRegion: root.querySelector('[data-plan-trip-region]'),
       messages: root.querySelector('[data-plan-messages]'),
@@ -1170,10 +1085,15 @@
       apiCallBreakdown: root.querySelector('[data-plan-api-call-breakdown]'),
     };
 
+    if (!refs.resultTemplate || !refs.waypointTemplate) {
+      return;
+    }
+
     const state = {
       category: String(config.initialState?.category || ''),
       categorySearch: String(config.initialState?.categorySearch || ''),
       startMode: String(config.initialState?.startMode || 'default'),
+      travelMode: config.initialState?.travelMode === 'driving' ? 'driving' : 'walking',
       customStart: String(config.initialState?.customStart || ''),
       customStartStatus: normalizeCustomStartStatus(config.initialData?.browse?.customStartStatus || ''),
       expandedCategory: String(config.initialState?.category || ''),
@@ -1182,6 +1102,48 @@
       browse: config.initialData?.browse || {},
       route: config.initialData?.route || {},
     };
+    const initialWaypointIds = normalizeWaypointIds(state.route?.selectedWaypointIds);
+    const storageKey = typeof config.storageKey === 'string' ? config.storageKey : '';
+    const storeTrip = (ids, mode) => saveTrip(storageKey, ids, mode);
+    const { selectedWaypointIds: storedWaypointIds, travelMode: storedMode } = getStoredTrip(storageKey);
+    if (storedWaypointIds.length && !new URLSearchParams(window.location.search).has('travel_mode')) {
+      state.travelMode = storedMode;
+    }
+    const syncTravelMode = () => {
+      refs.travelModeInputs.forEach((input) => {
+        input.checked = input.value === state.travelMode;
+      });
+    };
+    syncTravelMode();
+    const mergedWaypointIds = mergeWaypointIds(initialWaypointIds, storedWaypointIds);
+    // The server has already parsed a direct link. Don't replay it on reload.
+    const url = new URL(window.location.href);
+    const tripKeys = [...url.searchParams.keys()].filter((key) => key === 'waypoints' || key.startsWith('waypoints['));
+    if (tripKeys.length) {
+      tripKeys.forEach((key) => url.searchParams.delete(key));
+      window.history.replaceState(window.history.state, '', url);
+    }
+    window.addEventListener('pageshow', (event) => {
+      if (!event.persisted) {
+        return;
+      }
+      const saved = getStoredTrip(storageKey);
+      if (!saved.unavailable && (!waypointIdsMatch(saved.selectedWaypointIds, state.route.selectedWaypointIds) ||
+          (saved.selectedWaypointIds.length && saved.travelMode !== state.travelMode))) {
+        window.location.reload();
+      }
+    });
+    const shouldHydrateStoredWaypoints =
+      storedWaypointIds.length > 0 && !waypointIdsMatch(initialWaypointIds, mergedWaypointIds);
+
+    if (shouldHydrateStoredWaypoints) {
+      state.route = {
+        ...(state.route || {}),
+        selectedWaypointIds: mergedWaypointIds,
+        hasTrip: mergedWaypointIds.length > 0,
+      };
+    }
+
     const canBootstrapEndpointToken =
       typeof config.rest?.bootstrapUrl === 'string' &&
       config.rest.bootstrapUrl !== '';
@@ -1205,7 +1167,8 @@
     let activeRequestController = null;
     let activeRequestEndpointKey = '';
     let activeRequestId = 0;
-    let pendingRouteFocusRequest = null;
+    let locationRequestId = 0;
+    let currentPosition = null;
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
@@ -1260,16 +1223,16 @@
     }
 
     const renderAll = () => {
-      renderCategoryPanels(refs, state, strings, {
-        isLoadingMore: state.isLoadingMore,
-      });
+      // Restore temporary disabled states before calculating the new move boundaries.
+      setRouteMutationBusyState(root, false);
+      setBrowseControlsBusyState(root, false);
+      renderCategoryPanels(refs, state, strings);
       renderTrip(refs, state, strings);
       renderPreview(refs, state, strings);
       syncWaypointStatus(refs, state, strings);
       syncHiddenInputs(refs, state);
       syncStartUi(refs, state, strings);
       syncCategorySearchUi(refs, state);
-      setRouteMutationBusyState(root, false);
     };
 
     const applyLocalWaypointMove = (moveValue, focusRequest) => {
@@ -1298,6 +1261,7 @@
         mapsUrl: buildLocalDirectionsHandoffUrl(state.route?.mapsUrl || '', nextTripWaypoints),
       };
 
+      storeTrip(nextWaypointIds, state.travelMode);
       renderTrip(refs, state, strings);
       renderPreview(refs, state, strings);
       syncWaypointStatus(refs, state, strings);
@@ -1313,12 +1277,11 @@
     };
 
     const showRequestError = (message, announcementMessage = '') => {
-      renderMessages(refs, [
-        {
-          type: 'warning',
-          text: message || strings.requestFailed || '',
-        },
-      ]);
+      const messages = [{ type: 'warning', text: message || strings.requestFailed || '' }];
+      if (state.route.needsRefresh) {
+        state.route.messages = messages;
+      }
+      renderMessages(refs, messages);
 
       announce(refs.liveRegion, announcementMessage || message || strings.requestFailed || '');
     };
@@ -1508,7 +1471,7 @@
       const errorMessage = String(requestOptions.errorMessage || '');
       const searchContextKey = String(requestOptions.searchContextKey || '');
       const refreshRoute = endpointKey === 'browse' ? requestOptions.refreshRoute !== false : false;
-      const routeFocusRequest = endpointKey === 'route' ? requestOptions.routeFocusRequest ?? null : null;
+      let routeFocusRequest = requestOptions.routeFocusRequest;
       const payloadStartMode = String(payload.start_mode || '');
       const payloadCustomStart = String(payload.custom_start || '');
       const shouldCheckCustomStart =
@@ -1539,13 +1502,11 @@
       activeRequestId += 1;
       const requestId = activeRequestId;
 
-      if (endpointKey === 'route') {
-        pendingRouteFocusRequest = routeFocusRequest
-          ? {
-              requestId,
-              focusRequest: routeFocusRequest,
-            }
-          : null;
+      // While controls are disabled, even a click on blank space cancels recovery.
+      const cancelRecovery = () => { routeFocusRequest = null; };
+      if (routeFocusRequest) {
+        document.addEventListener('focusin', cancelRecovery, true);
+        document.addEventListener('pointerdown', cancelRecovery, true);
       }
 
       activeRequestController = new AbortController();
@@ -1569,6 +1530,10 @@
       try {
         const requestEndpointToken = await ensureEndpointToken();
 
+        if (requestId !== activeRequestId) {
+          return 'stale';
+        }
+
         if (requestEndpointToken === '') {
           throw new Error(strings.requestFailed || '');
         }
@@ -1577,6 +1542,15 @@
           ...payload,
           endpoint_token: requestEndpointToken,
         };
+
+        if (payloadStartMode === 'current') {
+          if (!currentPosition) {
+            throw new Error(strings.locationUnavailable);
+          }
+
+          requestBody.current_latitude = currentPosition.latitude;
+          requestBody.current_longitude = currentPosition.longitude;
+        }
 
         if (endpointKey === 'browse') {
           requestBody.refresh_route = refreshRoute;
@@ -1623,11 +1597,7 @@
 
           if (loadMoreRequestFailed) {
             state.isLoadingMore = false;
-            renderCategoryPanels(refs, state, strings, {
-              appendResults: true,
-              appendedResults: [],
-              isLoadingMore: false,
-            });
+            renderCategoryPanels(refs, state, strings);
             showRequestError(errorMessage || strings.requestFailed || '', errorMessage || strings.requestFailed || '');
 
             return 'failed';
@@ -1642,8 +1612,9 @@
             ? getAppendableSearchResults(state.browse, responseBrowse)
             : [];
 
-          state.browse = appendResponseResults ? mergeBrowseResults(state.browse, responseBrowse) : responseBrowse;
+          state.browse = appendResponseResults ? mergeBrowseResults(state.browse, responseBrowse, appendedResults) : responseBrowse;
           state.route = responseBody?.route || state.route || {};
+          storeTrip(state.route?.selectedWaypointIds, state.travelMode);
           state.category = String(state.browse.categoryKey || payload.category || '');
           state.categorySearch = String(state.browse.categorySearch || payload.category_search || '');
           state.customStartStatus = normalizeCustomStartStatus(state.browse.customStartStatus || '');
@@ -1661,18 +1632,8 @@
           }
 
           if (appendResponseResults) {
-            renderCategoryPanels(refs, state, strings, {
-              appendResults: true,
-              appendedResults,
-              isLoadingMore: false,
-            });
-            renderTrip(refs, state, strings);
-            renderPreview(refs, state, strings);
-            syncWaypointStatus(refs, state, strings);
-            syncHiddenInputs(refs, state);
+            renderCategoryPanels(refs, state, strings);
             syncStartUi(refs, state, strings);
-            syncCategorySearchUi(refs, state);
-            setRouteMutationBusyState(root, false);
             announce(
               refs.liveRegion,
               state.browse?.searchResultsError
@@ -1684,6 +1645,11 @@
           }
         } else {
           state.route = responseBody?.route || state.route || {};
+          if (payload.clear_trip) {
+            state.travelMode = 'walking';
+            syncTravelMode();
+          }
+          storeTrip(state.route?.selectedWaypointIds, state.travelMode);
           state.category = String(state.route.categoryKey || state.category || '');
           state.categorySearch = String(state.route.categorySearch || payload.category_search || '');
         }
@@ -1692,14 +1658,6 @@
         state.customStart = String(payload.custom_start || '');
 
         renderAll();
-        if (
-          endpointKey === 'route' &&
-          pendingRouteFocusRequest &&
-          pendingRouteFocusRequest.requestId === requestId
-        ) {
-          restoreRouteActionFocus(refs, pendingRouteFocusRequest.focusRequest);
-          pendingRouteFocusRequest = null;
-        }
         announce(refs.liveRegion, announcementMessage || '');
 
         return 'success';
@@ -1726,11 +1684,7 @@
         });
         if (appendBrowseResults) {
           state.isLoadingMore = false;
-          renderCategoryPanels(refs, state, strings, {
-            appendResults: true,
-            appendedResults: [],
-            isLoadingMore: false,
-          });
+          renderCategoryPanels(refs, state, strings);
         }
 
         showRequestError(
@@ -1744,6 +1698,8 @@
 
         return 'failed';
       } finally {
+        document.removeEventListener('focusin', cancelRecovery, true);
+        document.removeEventListener('pointerdown', cancelRecovery, true);
         if (requestId === activeRequestId) {
           if (appendBrowseResults && state.isLoadingMore) {
             state.isLoadingMore = false;
@@ -1752,31 +1708,128 @@
           setBusyState(root, false);
           setRegionBusyState(refs, state, false);
           setRouteMutationBusyState(root, false);
-          if (
-            endpointKey === 'route' &&
-            pendingRouteFocusRequest &&
-            pendingRouteFocusRequest.requestId === requestId
-          ) {
-            pendingRouteFocusRequest = null;
-          }
           setBrowseControlsBusyState(root, false);
           activeRequestController = null;
           activeRequestEndpointKey = '';
+          restoreRouteActionFocus(refs, routeFocusRequest);
         }
       }
     };
 
-    refs.startModeInputs.forEach((input) => {
+    const setLocationStatus = (message, pending = false) => {
+      if (refs.locationStatus) {
+        refs.locationStatus.textContent = message;
+      }
+
+      // Leave the start choices available so a visitor can cancel a pending lookup.
+      for (const section of [refs.resultsHeading?.closest('section'), refs.tripHeading?.closest('section'), refs.previewCard]) {
+        if (section) {
+          section.inert = pending;
+        }
+      }
+    };
+
+    const locate = () => new Promise((resolve, reject) => {
+      if (!window.isSecureContext) {
+        reject(strings.locationInsecure);
+        return;
+      }
+      if (!navigator.geolocation) {
+        reject(strings.locationUnavailable);
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          const { latitude, longitude } = coords;
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+            reject(strings.locationUnavailable);
+            return;
+          }
+          resolve({ latitude: Number(latitude.toFixed(4)), longitude: Number(longitude.toFixed(4)) });
+        },
+        (error) => reject(error.code === 1 ? strings.locationDenied : error.code === 3 ? strings.locationTimeout : strings.locationUnavailable),
+        { timeout: 12000, maximumAge: 0, enableHighAccuracy: true }
+      );
+    });
+
+    refs.travelModeInputs.forEach((input) => {
       input.addEventListener('change', () => {
-        state.startMode = getCheckedStartMode(refs.startModeInputs) || state.startMode || 'default';
+        state.travelMode = input.value === 'driving' ? 'driving' : 'walking';
+        if (state.route?.selectedWaypointIds?.length) {
+          storeTrip(state.route.selectedWaypointIds, state.travelMode);
+          renderPreview(refs, state, strings);
+        }
+      });
+    });
+
+    const discardLocationResults = () => {
+      // Retain the chosen stops, never the previous origin or its pagination.
+      const { selectedWaypointIds, tripWaypoints, tripCountLabel, mapsLinkLabel } = state.route;
+      state.route = { selectedWaypointIds, tripWaypoints, tripCountLabel, mapsLinkLabel, needsRefresh: true };
+      state.browse = {};
+      state.isLoadingMore = false;
+      state.category = '';
+      state.expandedCategory = '';
+      state.customResultsExpanded = Boolean(state.categorySearch);
+      refs.resultsList.replaceChildren();
+      refs.loadMoreWrap.hidden = true;
+      renderCategoryPanels(refs, state, strings);
+      renderPreview(refs, state, strings);
+      syncHiddenInputs(refs, state);
+    };
+
+    refs.startModeInputs.forEach((input) => {
+      input.addEventListener('change', async () => {
+        const lookupId = ++locationRequestId;
+        const previousMode = state.startMode;
+        state.startMode = getCheckedStartMode(refs.startModeInputs) || 'default';
+        currentPosition = null;
+        setLocationStatus('');
         syncStartUi(refs, state, strings);
 
+        if (state.startMode === 'current') {
+          activeRequestController?.abort();
+          setLocationStatus(strings.locationChecking, true);
+          try {
+            const position = await locate();
+            if (lookupId !== locationRequestId) {
+              return;
+            }
+            currentPosition = position;
+            const payload = buildPayload(refs, state);
+            if (payload.category || payload.category_search || payload.waypoints.length) {
+              const result = await sendRequest('browse', payload, { refreshRoute: true });
+              if (lookupId !== locationRequestId) {
+                return;
+              }
+              if (result !== 'success') {
+                throw strings.requestFailed;
+              }
+            }
+            setLocationStatus(strings.locationFound);
+          } catch (error) {
+            if (lookupId !== locationRequestId) {
+              return;
+            }
+            currentPosition = null;
+            state.startMode = previousMode;
+            syncStartUi(refs, state, strings);
+            setLocationStatus(typeof error === 'string' ? error : strings.locationUnavailable);
+          }
+          return;
+        }
+
+        const payload = buildPayload(refs, state);
+        if (previousMode === 'current') {
+          discardLocationResults();
+        }
         if (!hasRestConfig) {
           announce(refs.liveRegion, strings.startingPointUpdated || '');
           return;
         }
 
-        void sendRequest('browse', buildPayload(refs, state), {
+        void sendRequest('browse', payload, {
           announcementMessage: strings.startingPointUpdated || '',
           refreshRoute: true,
         });
@@ -1826,8 +1879,16 @@
     }
 
     if (refs.form instanceof HTMLFormElement) {
+      // Native keyboard and assistive activations have no pointer click count.
+      let keyboardButton = null;
+      refs.form.addEventListener('click', (event) => {
+        keyboardButton = event.detail === 0 ? event.target.closest('button[data-plan-route-mutation]') : null;
+      });
+
       refs.form.addEventListener('submit', (event) => {
         const submitter = event.submitter;
+        const recoverFocus = keyboardButton === submitter && document.activeElement === submitter;
+        keyboardButton = null;
 
         if (!(submitter instanceof HTMLButtonElement) || !hasRestConfig) {
           return;
@@ -1836,6 +1897,10 @@
         let endpointKey = 'browse';
         let announcementMessage = strings.resultsUpdated || '';
         const payload = buildPayload(refs, state);
+        const routeFocusRequest = recoverFocus ? {
+          button: submitter,
+          index: Array.from(refs.tripList.children).indexOf(submitter.closest('[data-waypoint-id]')),
+        } : null;
 
         if (submitter.matches('[data-plan-category-button]')) {
           const nextCategory = submitter.getAttribute('data-category-key') || '';
@@ -1879,8 +1944,6 @@
           endpointKey = 'route';
           announcementMessage = strings.tripUpdated || '';
         } else if (submitter.name === 'move_waypoint' && submitter.value) {
-          const routeFocusRequest = buildRouteFocusRequest(submitter);
-
           event.preventDefault();
           if (applyLocalWaypointMove(submitter.value, routeFocusRequest)) {
             return;
@@ -1895,7 +1958,7 @@
         void sendRequest(endpointKey, payload, {
           announcementMessage,
           refreshRoute: endpointKey === 'browse' ? shouldRefreshBrowseRoute(state.route) : undefined,
-          routeFocusRequest: endpointKey === 'route' ? buildRouteFocusRequest(submitter) : null,
+          routeFocusRequest,
         });
       });
     }
@@ -2004,11 +2067,7 @@
         }
 
         state.isLoadingMore = true;
-        renderCategoryPanels(refs, state, strings, {
-          appendResults: true,
-          appendedResults: [],
-          isLoadingMore: true,
-        });
+        renderCategoryPanels(refs, state, strings);
         announce(refs.liveRegion, strings.loadingMoreResults || '');
 
         void sendRequest(
@@ -2062,6 +2121,17 @@
       void sendRequest('browse', buildPayload(refs, state), {
         refreshRoute: true,
       });
+    } else if (shouldHydrateStoredWaypoints) {
+      if (!hasRestConfig) {
+        showRequestError(strings.requestFailed || '');
+        return;
+      }
+
+      void sendRequest('route', buildPayload(refs, state), {
+        announcementMessage: '',
+      });
+    } else {
+      storeTrip(state.route?.selectedWaypointIds, state.travelMode);
     }
   };
 

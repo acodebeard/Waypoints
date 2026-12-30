@@ -201,6 +201,23 @@ namespace Acodebeard\PlanYourDay\Tests {
 			self::assertStringNotContainsString( 'local testing', $field['args']['description'] ?? '' );
 		}
 
+		public function test_register_adds_cross_page_waypoints_admin_controls(): void {
+			$settings_page = $this->settings_page();
+
+			$settings_page->register();
+
+			$toggle_field = $GLOBALS['plan_your_day_test_settings_fields']['plan_your_day_cross_page_waypoints_enabled'] ?? [];
+			$page_field   = $GLOBALS['plan_your_day_test_settings_fields']['plan_your_day_planner_page_id'] ?? [];
+
+			self::assertSame( 'Enable cross-page waypoints', $toggle_field['title'] ?? null );
+			self::assertSame( 'checkbox', $toggle_field['args']['type'] ?? null );
+			self::assertSame( 'plan_your_day_planner_behavior', $toggle_field['section'] ?? null );
+
+			self::assertSame( 'Planner page', $page_field['title'] ?? null );
+			self::assertSame( 'page_select', $page_field['args']['type'] ?? null );
+			self::assertSame( 'plan_your_day_planner_behavior', $page_field['section'] ?? null );
+		}
+
 		public function test_register_uses_api_key_input_type_for_google_keys(): void {
 			$settings_page = $this->settings_page();
 

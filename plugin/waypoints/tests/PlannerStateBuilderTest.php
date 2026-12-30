@@ -251,6 +251,55 @@ final class PlannerStateBuilderTest extends TestCase {
 		self::assertSame( [], $state['messages'] );
 	}
 
+	public function test_current_location_drives_search_distance_and_previews_without_geocoding_the_default(): void {
+		update_option(
+			Settings::OPTION_NAME,
+			array_merge(
+				$GLOBALS['plan_your_day_test_options'][ Settings::OPTION_NAME ],
+				[
+					'map_preview_enabled'       => true,
+					'maps_handoff_enabled'      => true,
+					'google_maps_embed_api_key' => 'test-key',
+					'default_location_latitude' => '40',
+					'default_location_longitude' => '11',
+				]
+			)
+		);
+		$place  = $this->place( 'place-a', 'Alpha' ) + [ 'latitude' => 0.0, 'longitude' => -12.3457 ];
+		$client = new FakePlannerGoogleApiClient(
+			[ 'place-a' => GoogleApiResult::success( [ 'place' => $place ] ) ],
+			GoogleApiResult::success( [ 'places' => [ $place ] ] )
+		);
+		$builder = $this->planner_state_builder( $client );
+		$request = [
+			'category_search'     => 'tea houses near me',
+			'start_mode'          => Settings::START_MODE_CURRENT,
+			'current_coordinates' => StartContextResolver::current_coordinates( 0, -12.345678 ),
+		];
+		$state = $builder->build( $request );
+
+		self::assertSame( 'tea houses', $client->last_text_search_query );
+		self::assertSame( [ 0.0, -12.3457 ], $client->last_origin );
+		self::assertSame( 0, $client->geocode_calls );
+		self::assertStringContainsString( 'your current location', $state['search_results'][0]['distance_label'] );
+		self::assertStringContainsString( 'center=0.0000,-12.3457', urldecode( $state['iframe_src'] ) );
+
+		$request['selected_waypoint_ids'] = [ 'place-a' ];
+		$trip = $builder->build( $request, [ 'include_results' => false ] );
+		self::assertStringContainsString( 'origin=0.0000,-12.3457', urldecode( $trip['iframe_src'] ) );
+		self::assertStringNotContainsString( 'origin=', $trip['maps_url'] );
+		self::assertStringNotContainsString( '123 Main St', urldecode( $trip['iframe_src'] ) );
+		self::assertStringContainsString( 'mode=walking', $trip['iframe_src'] );
+		self::assertStringContainsString( 'travelmode=walking', $trip['maps_url'] );
+
+		$request['travel_mode'] = 'driving';
+		$drive                  = $builder->build( $request, [ 'include_results' => false ] );
+		self::assertStringContainsString( 'mode=driving', $drive['iframe_src'] );
+		self::assertStringContainsString( 'travelmode=driving', $drive['maps_url'] );
+		self::assertStringNotContainsString( 'origin=', $drive['maps_url'] );
+		self::assertStringNotContainsString( 'Walking', $drive['overview'] );
+	}
+
 	public function test_build_uses_fixed_default_location_fallback_copy_when_label_is_missing(): void {
 		update_option(
 			Settings::OPTION_NAME,
@@ -318,7 +367,7 @@ final class PlannerStateBuilderTest extends TestCase {
 		self::assertSame( Settings::START_MODE_CUSTOM, $state['start_mode'] );
 		self::assertSame( 'Default location fallback', $state['handoff_start_label'] );
 		self::assertSame(
-			'Add a custom address to replace the default fallback before finalizing the trip start.',
+			'Add your custom starting point first!',
 			$state['messages'][0]['text'] ?? ''
 		);
 	}
@@ -509,7 +558,7 @@ final class PlannerStateBuilderTest extends TestCase {
 		self::assertSame( 'Explore in Google Maps', $state['maps_link_label'] );
 		self::assertSame( 'Google place search', $state['preview_mode_label'] );
 		self::assertSame(
-			'Browsing Google results for coffee near Downtown. Add any result to start building a walking trip.',
+			'Browsing Google results for coffee near Downtown. Add any result to start building a trip.',
 			$state['overview']
 		);
 		self::assertSame(
@@ -736,6 +785,8 @@ final class FakePlannerGoogleApiClient implements GoogleApiClientInterface {
 
 	public string $last_text_search_query = '';
 
+	public array $last_origin = [];
+
 	public string $last_text_search_page_token = '';
 
 	private GoogleApiResult $text_search_result;
@@ -762,6 +813,7 @@ final class FakePlannerGoogleApiClient implements GoogleApiClientInterface {
 
 	public function text_search( string $query, ?float $origin_latitude = null, ?float $origin_longitude = null, string $page_token = '' ): GoogleApiResult {
 		++$this->text_search_calls;
+		$this->last_origin = [ $origin_latitude, $origin_longitude ];
 		$this->last_text_search_query = $query;
 		$this->last_text_search_page_token = $page_token;
 

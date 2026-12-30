@@ -14,6 +14,23 @@ final class StartContextResolver {
 		$this->settings = $settings;
 	}
 
+	/** @return array{latitude: float, longitude: float}|null */
+	public static function current_coordinates( mixed $latitude, mixed $longitude ): ?array {
+		if (
+			! ( is_float( $latitude ) || is_int( $latitude ) ) ||
+			! ( is_float( $longitude ) || is_int( $longitude ) ) ||
+			! is_finite( $latitude ) || ! is_finite( $longitude ) ||
+			abs( $latitude ) > 90 || abs( $longitude ) > 180
+		) {
+			return null;
+		}
+
+		return [
+			'latitude'  => round( $latitude, 4 ),
+			'longitude' => round( $longitude, 4 ),
+		];
+	}
+
 	/**
 	 * @return array{
 	 *     search_area: string,
@@ -25,7 +42,7 @@ final class StartContextResolver {
 	 *     messages: array<int, array{type: string, text: string}>
 	 * }
 	 */
-	public function resolve( string $start_mode, string $custom_start ): array {
+	public function resolve( string $start_mode, string $custom_start, ?array $coordinates = null ): array {
 		$allowed_modes          = $this->settings->get_allowed_start_modes();
 		$default_location_label = $this->settings->get_default_location_label();
 		$default_address        = $this->settings->get_default_location_address();
@@ -49,6 +66,8 @@ final class StartContextResolver {
 		$use_current_handoff = false;
 
 		if ( Settings::START_MODE_CURRENT === $start_mode ) {
+			$search_area         = null === $coordinates ? '' : sprintf( '%.4F,%.4F', $coordinates['latitude'], $coordinates['longitude'] );
+			$preview_start_label = __( 'your current location', 'waypoints-trip-planner' );
 			$handoff_start_label = __( 'Current location', 'waypoints-trip-planner' );
 			$handoff_summary     = __( 'your current location', 'waypoints-trip-planner' );
 			$directions_origin   = null;
@@ -64,7 +83,7 @@ final class StartContextResolver {
 			$handoff_summary     = __( 'the default location until a custom starting point is provided', 'waypoints-trip-planner' );
 			$messages[]          = [
 				'type' => 'warning',
-				'text' => __( 'Add a custom address to replace the default fallback before finalizing the trip start.', 'waypoints-trip-planner' ),
+				'text' => __( 'Add your custom starting point first!', 'waypoints-trip-planner' ),
 			];
 		}
 

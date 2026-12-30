@@ -52,6 +52,7 @@ final class RequestStateParser {
 			'append_results'        => isset( $request['append_results'] ) && $this->normalize_boolean( wp_unslash( $request['append_results'] ) ),
 			'loaded_result_ids'     => $loaded_result_ids,
 			'selected_waypoint_ids' => $selected_waypoint_ids,
+			'travel_mode'           => MapUrlBuilder::normalize_travel_mode( $request['travel_mode'] ?? null ),
 			'start_mode'            => isset( $request['start_mode'] ) ? sanitize_key( wp_unslash( (string) $request['start_mode'] ) ) : Settings::START_MODE_DEFAULT,
 			'custom_start'          => isset( $request['custom_start'] ) ? trim( sanitize_text_field( wp_unslash( (string) $request['custom_start'] ) ) ) : '',
 		];
