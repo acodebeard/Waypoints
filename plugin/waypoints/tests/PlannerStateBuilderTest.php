@@ -289,6 +289,15 @@ final class PlannerStateBuilderTest extends TestCase {
 		self::assertStringContainsString( 'origin=0.0000,-12.3457', urldecode( $trip['iframe_src'] ) );
 		self::assertStringNotContainsString( 'origin=', $trip['maps_url'] );
 		self::assertStringNotContainsString( '123 Main St', urldecode( $trip['iframe_src'] ) );
+		self::assertStringContainsString( 'mode=walking', $trip['iframe_src'] );
+		self::assertStringContainsString( 'travelmode=walking', $trip['maps_url'] );
+
+		$request['travel_mode'] = 'driving';
+		$drive                  = $builder->build( $request, [ 'include_results' => false ] );
+		self::assertStringContainsString( 'mode=driving', $drive['iframe_src'] );
+		self::assertStringContainsString( 'travelmode=driving', $drive['maps_url'] );
+		self::assertStringNotContainsString( 'origin=', $drive['maps_url'] );
+		self::assertStringNotContainsString( 'Walking', $drive['overview'] );
 	}
 
 	public function test_build_uses_fixed_default_location_fallback_copy_when_label_is_missing(): void {
@@ -358,7 +367,7 @@ final class PlannerStateBuilderTest extends TestCase {
 		self::assertSame( Settings::START_MODE_CUSTOM, $state['start_mode'] );
 		self::assertSame( 'Default location fallback', $state['handoff_start_label'] );
 		self::assertSame(
-			'Add a custom address to replace the default fallback before finalizing the trip start.',
+			'Add your custom starting point first!',
 			$state['messages'][0]['text'] ?? ''
 		);
 	}
@@ -549,7 +558,7 @@ final class PlannerStateBuilderTest extends TestCase {
 		self::assertSame( 'Explore in Google Maps', $state['maps_link_label'] );
 		self::assertSame( 'Google place search', $state['preview_mode_label'] );
 		self::assertSame(
-			'Browsing Google results for coffee near Downtown. Add any result to start building a walking trip.',
+			'Browsing Google results for coffee near Downtown. Add any result to start building a trip.',
 			$state['overview']
 		);
 		self::assertSame(

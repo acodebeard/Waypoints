@@ -179,11 +179,16 @@ or server-side persistence for pagination.
 ## Cross-Page Waypoints
 
 Cross-page waypoints use browser `sessionStorage` under
-`waypointsTripState:v1`. External add links degrade to normal planner links when
-JavaScript is unavailable. With JavaScript, the link click stores the Place ID,
-updates a fixed side tab, and leaves the visitor on the current page. The
+`waypointsTripState:v2:` followed by the WordPress home URL. The old origin-wide
+key is ignored because the originating site is unknown. This prevents accidental
+mixing, not access by other scripts on the same origin. External add links
+degrade to normal planner links when JavaScript is unavailable. With
+JavaScript, the link click stores the Place ID,
+updates a fixed side tab linking to the clean planner URL, and leaves the visitor
+on the current page. Direct waypoint parameters are consumed once. The
 planner reads the stored IDs on load and clears storage when the trip is
-cleared.
+cleared. Driving trips also store `travelMode: "driving"` alongside the IDs.
+An absent mode means walking.
 
 The Add to Waypoints block stores only editor-chosen metadata such as Google
 Place ID, place label, category, and button label. The block render callback

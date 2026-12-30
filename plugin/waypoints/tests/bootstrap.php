@@ -112,6 +112,12 @@ if ( ! function_exists( 'sanitize_title' ) ) {
 	}
 }
 
+if ( ! function_exists( 'current_user_can' ) ) {
+	function current_user_can( string $capability ): bool {
+		return ! empty( $GLOBALS[ 'plan_your_day_test_can_' . $capability ] );
+	}
+}
+
 if ( ! function_exists( 'get_option' ) ) {
 	function get_option( string $option_name, mixed $default = false ): mixed {
 		$GLOBALS['plan_your_day_test_option_reads'][ $option_name ] = ( $GLOBALS['plan_your_day_test_option_reads'][ $option_name ] ?? 0 ) + 1;

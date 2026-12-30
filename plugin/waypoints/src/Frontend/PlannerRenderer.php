@@ -362,7 +362,9 @@ final class PlannerRenderer {
 					data-plan-custom-results-region
 					<?php echo $has_custom_search || [] === $category_catalog ? '' : 'hidden'; ?>>
 					<div class="plan-your-day__category-results-scroll" data-plan-custom-results-panel>
-						<?php $this->render_search_results_panel( $planner_state, $results_empty_state ); ?>
+						<?php if ( '' === $planner_state['category_key'] ) : ?>
+							<?php $this->render_search_results_panel( $planner_state, $results_empty_state ); ?>
+						<?php endif; ?>
 					</div>
 				</div>
 			</div>
@@ -374,7 +376,6 @@ final class PlannerRenderer {
 						$is_active          = $planner_state['category_key'] === $category_key;
 						$trigger_id         = $instance_id . '-category-trigger-' . $category_key;
 						$panel_id           = $instance_id . '-category-panel-' . $category_key;
-						$search_result_list = $is_active ? (array) $planner_state['search_results'] : [];
 						?>
 						<div class="plan-your-day__category-accordion-item<?php echo $is_active ? ' is-expanded' : ''; ?>" data-plan-category-item>
 							<h4 class="plan-your-day__category-accordion-heading">
@@ -416,6 +417,9 @@ final class PlannerRenderer {
 					<?php endforeach; ?>
 				</div>
 			<?php endif; ?>
+			<template data-plan-result-template>
+				<?php $this->render_search_result( [], [] ); ?>
+			</template>
 		</section>
 		<?php
 	}
@@ -424,26 +428,21 @@ final class PlannerRenderer {
 		$search_results = array_values( (array) $planner_state['search_results'] );
 		?>
 		<div class="plan-your-day__results-body" data-plan-results-body>
-			<?php if ( [] !== $search_results ) : ?>
-				<ul class="plan-your-day__results-list" data-plan-results-list>
-					<?php foreach ( $search_results as $result ) : ?>
-						<?php $this->render_search_result( $result, (array) $planner_state['selected_waypoint_ids'] ); ?>
-					<?php endforeach; ?>
-				</ul>
-			<?php else : ?>
-				<div class="plan-your-day__results-empty" data-plan-results-empty>
-					<h4><?php echo esc_html( $results_empty_state['heading'] ); ?></h4>
-					<p><?php echo esc_html( $results_empty_state['body'] ); ?></p>
-				</div>
-			<?php endif; ?>
-		</div>
-		<?php if ( ! empty( $planner_state['has_more_results'] ) ) : ?>
-			<div class="plan-your-day__load-more" data-plan-load-more-wrap>
+			<ul class="plan-your-day__results-list" data-plan-results-list <?php echo [] === $search_results ? 'hidden' : ''; ?>>
+				<?php foreach ( $search_results as $result ) : ?>
+					<?php $this->render_search_result( $result, (array) $planner_state['selected_waypoint_ids'] ); ?>
+				<?php endforeach; ?>
+			</ul>
+			<div class="plan-your-day__results-empty" data-plan-results-empty <?php echo [] !== $search_results ? 'hidden' : ''; ?>>
+				<h4><?php echo esc_html( $results_empty_state['heading'] ); ?></h4>
+				<p><?php echo esc_html( $results_empty_state['body'] ); ?></p>
+			</div>
+			<div class="plan-your-day__load-more" data-plan-load-more-wrap <?php echo empty( $planner_state['has_more_results'] ) ? 'hidden' : ''; ?>>
 				<button class="plan-your-day__load-more-button" type="button" data-plan-load-more-button>
 					<?php esc_html_e( 'More results', 'waypoints-trip-planner' ); ?>
 				</button>
 			</div>
-		<?php endif; ?>
+		</div>
 		<?php
 	}
 
@@ -467,43 +466,40 @@ final class PlannerRenderer {
 			$label
 		);
 		?>
-		<li class="plan-your-day__result-item">
+		<li class="plan-your-day__result-item" data-result-id="<?php echo esc_attr( $place_id ); ?>">
 			<div class="plan-your-day__result-copy">
 				<h4><?php echo esc_html( $label ); ?></h4>
-				<?php if ( ! empty( $result['distance_label'] ) ) : ?>
-					<p class="plan-your-day__result-distance"><?php echo esc_html( (string) $result['distance_label'] ); ?></p>
-				<?php endif; ?>
+				<p class="plan-your-day__result-distance" <?php echo empty( $result['distance_label'] ) ? 'hidden' : ''; ?>><?php echo esc_html( (string) ( $result['distance_label'] ?? '' ) ); ?></p>
 				<p class="plan-your-day__result-meta"><?php echo esc_html( (string) ( $result['address'] ?? '' ) ); ?></p>
 			</div>
 			<div class="plan-your-day__result-tools">
-				<?php if ( ! empty( $result['maps_uri'] ) ) : ?>
-					<a
-						class="plan-your-day__result-link"
+				<a
+					class="plan-your-day__result-link"
+					<?php if ( ! empty( $result['maps_uri'] ) ) : ?>
 						href="<?php echo esc_url( (string) $result['maps_uri'] ); ?>"
-						target="_blank"
-						rel="noopener noreferrer"
-						aria-label="<?php echo esc_attr( $map_link_aria ); ?>">
-						<?php esc_html_e( 'View in Google Maps', 'waypoints-trip-planner' ); ?>
-					</a>
-				<?php endif; ?>
-
-				<?php if ( $is_in_trip ) : ?>
-					<span class="plan-your-day__result-added" aria-label="<?php echo esc_attr( $in_trip_aria ); ?>">
-						<?php esc_html_e( 'In trip', 'waypoints-trip-planner' ); ?>
-					</span>
-				<?php else : ?>
-					<button
-						class="plan-your-day__result-add"
-						type="submit"
-						name="waypoints[]"
-						value="<?php echo esc_attr( $place_id ); ?>"
-						data-plan-action="add-waypoint"
-						data-plan-route-mutation
-						data-place-id="<?php echo esc_attr( $place_id ); ?>"
-						aria-label="<?php echo esc_attr( $add_trip_aria ); ?>">
-						<?php esc_html_e( 'Add to trip', 'waypoints-trip-planner' ); ?>
-					</button>
-				<?php endif; ?>
+					<?php else : ?>
+						hidden
+					<?php endif; ?>
+					target="_blank"
+					rel="noopener noreferrer"
+					aria-label="<?php echo esc_attr( $map_link_aria ); ?>">
+					<?php esc_html_e( 'View in Google Maps', 'waypoints-trip-planner' ); ?>
+				</a>
+				<span class="plan-your-day__result-added" aria-label="<?php echo esc_attr( $in_trip_aria ); ?>" <?php echo $is_in_trip ? '' : 'hidden'; ?>>
+					<?php esc_html_e( 'In trip', 'waypoints-trip-planner' ); ?>
+				</span>
+				<button
+					class="plan-your-day__result-add"
+					type="submit"
+					name="waypoints[]"
+					value="<?php echo esc_attr( $place_id ); ?>"
+					data-plan-action="add-waypoint"
+					data-plan-route-mutation
+					data-place-id="<?php echo esc_attr( $place_id ); ?>"
+					<?php echo $is_in_trip ? 'hidden' : ''; ?>
+					aria-label="<?php echo esc_attr( $add_trip_aria ); ?>">
+					<?php esc_html_e( 'Add to trip', 'waypoints-trip-planner' ); ?>
+				</button>
 			</div>
 		</li>
 		<?php
@@ -514,6 +510,10 @@ final class PlannerRenderer {
 		$help_id          = $instance_id . '-trip-help';
 		$waypoints        = (array) $planner_state['trip_waypoints'];
 		$trip_help_text   = $this->settings->get_frontend_copy_value( 'trip_card_help' );
+		$travel_modes     = [
+			'walking' => __( 'Walking', 'waypoints-trip-planner' ),
+			'driving' => __( 'Driving', 'waypoints-trip-planner' ),
+		];
 		$trip_empty_state = isset( $planner_state['trip_empty_state'] )
 			? (array) $planner_state['trip_empty_state']
 			: [
@@ -531,27 +531,41 @@ final class PlannerRenderer {
 				</div>
 				<div class="plan-your-day__trip-header-actions" data-plan-trip-header-actions>
 					<span class="plan-your-day__count-pill" data-plan-trip-count><?php echo esc_html( $planner_state['trip_count_label'] ); ?></span>
-					<?php if ( [] !== (array) $planner_state['selected_waypoint_ids'] ) : ?>
-						<button class="plan-your-day__clear-link" type="submit" name="clear_trip" value="1" data-plan-clear-trip data-plan-action="clear-trip" data-plan-route-mutation>
-							<?php esc_html_e( 'Clear trip', 'waypoints-trip-planner' ); ?>
-						</button>
-					<?php endif; ?>
+					<button class="plan-your-day__clear-link" type="submit" name="clear_trip" value="1" data-plan-clear-trip data-plan-action="clear-trip" data-plan-route-mutation <?php echo empty( $planner_state['selected_waypoint_ids'] ) ? 'hidden' : ''; ?>>
+						<?php esc_html_e( 'Clear trip', 'waypoints-trip-planner' ); ?>
+					</button>
 				</div>
 			</div>
 
-			<div data-plan-trip-region data-plan-trip-help-id="<?php echo esc_attr( '' !== $trip_help_text ? $help_id : '' ); ?>">
-				<?php if ( [] !== $waypoints ) : ?>
-					<ol class="plan-your-day__trip-list" <?php echo '' !== $trip_help_text ? 'aria-describedby="' . esc_attr( $help_id ) . '"' : ''; ?> data-plan-trip-list>
-						<?php foreach ( $waypoints as $index => $waypoint ) : ?>
-							<?php $this->render_trip_waypoint( $waypoint, $index, count( $waypoints ) ); ?>
+			<?php if ( $this->settings->is_map_preview_enabled() || $this->settings->is_maps_handoff_enabled() ) : ?>
+				<fieldset class="plan-your-day__fieldset plan-your-day__travel-mode">
+					<legend><?php esc_html_e( 'Travel mode', 'waypoints-trip-planner' ); ?></legend>
+					<div class="plan-your-day__start-options">
+						<?php foreach ( $travel_modes as $mode => $label ) : ?>
+							<label class="plan-your-day__start-option">
+								<input type="radio" name="travel_mode" value="<?php echo esc_attr( $mode ); ?>" autocomplete="off" <?php checked( $planner_state['travel_mode'], $mode ); ?>>
+								<span class="plan-your-day__start-option-body">
+									<span class="plan-your-day__start-title"><?php echo esc_html( $label ); ?></span>
+								</span>
+							</label>
 						<?php endforeach; ?>
-					</ol>
-				<?php else : ?>
-					<div class="plan-your-day__trip-empty" data-plan-trip-empty>
-						<h4><?php echo esc_html( $trip_empty_state['heading'] ); ?></h4>
-						<p><?php echo esc_html( $trip_empty_state['body'] ); ?></p>
 					</div>
-				<?php endif; ?>
+				</fieldset>
+			<?php endif; ?>
+
+			<div data-plan-trip-region>
+				<ol class="plan-your-day__trip-list" <?php echo '' !== $trip_help_text ? 'aria-describedby="' . esc_attr( $help_id ) . '"' : ''; ?> data-plan-trip-list <?php echo [] === $waypoints ? 'hidden' : ''; ?>>
+					<?php foreach ( $waypoints as $index => $waypoint ) : ?>
+						<?php $this->render_trip_waypoint( $waypoint, $index, count( $waypoints ) ); ?>
+					<?php endforeach; ?>
+				</ol>
+				<div class="plan-your-day__trip-empty" data-plan-trip-empty <?php echo [] !== $waypoints ? 'hidden' : ''; ?>>
+					<h4><?php echo esc_html( $trip_empty_state['heading'] ); ?></h4>
+					<p><?php echo esc_html( $trip_empty_state['body'] ); ?></p>
+				</div>
+				<template data-plan-waypoint-template>
+					<?php $this->render_trip_waypoint( [], 0, 1 ); ?>
+				</template>
 			</div>
 		</section>
 		<?php
@@ -736,6 +750,7 @@ final class PlannerRenderer {
 
 		return [
 			'actionUrl'       => $action_url,
+			'storageKey'      => CrossPageWaypoints::storage_key(),
 			'sectionId'       => $instance_id,
 			'colorModeDefault' => $this->settings->get_color_mode_default(),
 			'startPoints'      => $start_points,
@@ -806,6 +821,7 @@ final class PlannerRenderer {
 				'categorySearch'      => $planner_state['category_search'],
 				'selectedWaypointIds' => array_values( $planner_state['selected_waypoint_ids'] ),
 				'startMode'           => $planner_state['start_mode'],
+				'travelMode'          => $planner_state['travel_mode'],
 				'customStart'         => $planner_state['custom_start'],
 			],
 			'initialData'     => [

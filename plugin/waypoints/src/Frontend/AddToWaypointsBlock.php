@@ -85,6 +85,13 @@ final class AddToWaypointsBlock {
 	 * @return array{places:array<int,array{id:string,label:string,address:string}>,error:string}
 	 */
 	public function lookup_places( string $query ): array {
+		if ( ! $this->cross_page_waypoints->is_available() ) {
+			return [
+				'places' => [],
+				'error'  => $this->lookup_disabled_message(),
+			];
+		}
+
 		$query = $this->normalize_lookup_query( $query );
 
 		if ( strlen( $query ) < self::LOOKUP_MIN_LENGTH ) {
@@ -138,6 +145,14 @@ final class AddToWaypointsBlock {
 			);
 		}
 
+		if ( ! $this->cross_page_waypoints->is_available() ) {
+			wp_send_json_error( [ 'message' => $this->lookup_disabled_message() ], 403 );
+		}
+
+		if ( ! isset( $_POST['query'] ) || ! is_string( $_POST['query'] ) ) {
+			wp_send_json_error( [ 'message' => __( 'Submit a place name to search.', 'waypoints-trip-planner' ) ], 400 );
+		}
+
 		$rate_limit_error = $this->validate_lookup_rate_limit();
 
 		if ( '' !== $rate_limit_error ) {
@@ -149,8 +164,7 @@ final class AddToWaypointsBlock {
 			);
 		}
 
-		$query  = isset( $_GET['query'] ) ? wp_unslash( (string) $_GET['query'] ) : '';
-		$result = $this->lookup_places( $query );
+		$result = $this->lookup_places( sanitize_text_field( wp_unslash( $_POST['query'] ) ) );
 
 		if ( '' !== $result['error'] ) {
 			wp_send_json_error(
@@ -169,11 +183,18 @@ final class AddToWaypointsBlock {
 		);
 	}
 
+	private function lookup_disabled_message(): string {
+		return __( 'Place search and this link are unavailable. Enable cross-page waypoints and select a published planner page in Waypoints settings.', 'waypoints-trip-planner' );
+	}
+
 	private function build_editor_settings(): array {
+		$available = $this->cross_page_waypoints->is_available();
+
 		return [
-			'ajaxUrl'              => admin_url( 'admin-ajax.php' ),
+			'ajaxUrl'              => $available ? admin_url( 'admin-ajax.php' ) : '',
 			'placeLookupAction'    => self::LOOKUP_ACTION,
-			'placeLookupNonce'     => wp_create_nonce( self::LOOKUP_NONCE_ACTION ),
+			'placeLookupNonce'     => $available ? wp_create_nonce( self::LOOKUP_NONCE_ACTION ) : '',
+			'placeLookupDisabled'  => $available ? '' : $this->lookup_disabled_message(),
 			'placeLookupMinLength' => self::LOOKUP_MIN_LENGTH,
 			'categoryOptions'      => $this->build_category_options(),
 			'strings'              => [

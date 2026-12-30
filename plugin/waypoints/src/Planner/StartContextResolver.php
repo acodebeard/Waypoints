@@ -83,7 +83,7 @@ final class StartContextResolver {
 			$handoff_summary     = __( 'the default location until a custom starting point is provided', 'waypoints-trip-planner' );
 			$messages[]          = [
 				'type' => 'warning',
-				'text' => __( 'Add a custom address to replace the default fallback before finalizing the trip start.', 'waypoints-trip-planner' ),
+				'text' => __( 'Add your custom starting point first!', 'waypoints-trip-planner' ),
 			];
 		}
 

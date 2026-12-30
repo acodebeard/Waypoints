@@ -1,16 +1,13 @@
 (() => {
   const config = window.waypointsCrossPage || {};
-  const storageKey =
-    typeof config.storageKey === 'string' && config.storageKey !== ''
-      ? config.storageKey
-      : 'waypointsTripState:v1';
+  const storageKey = config.storageKey;
   const plannerUrl = typeof config.plannerUrl === 'string' ? config.plannerUrl : '';
   const maxWaypoints = Number.isFinite(Number(config.maxWaypoints))
     ? Math.max(1, Number(config.maxWaypoints))
     : 25;
   const strings = config.strings || {};
 
-  if (!plannerUrl) {
+  if (!plannerUrl || typeof storageKey !== 'string' || !storageKey) {
     return;
   }
 
@@ -47,17 +44,20 @@
     return waypointIds.slice(0, maxWaypoints);
   };
 
-  const readWaypointIds = () => {
+  const readTrip = () => {
     try {
       const parsed = JSON.parse(window.sessionStorage.getItem(storageKey) || '{}');
 
-      return toWaypointIds(parsed?.selectedWaypointIds);
+      return {
+        waypointIds: toWaypointIds(parsed?.selectedWaypointIds),
+        travelMode: parsed?.travelMode === 'driving' ? 'driving' : 'walking',
+      };
     } catch (error) {
-      return [];
+      return { waypointIds: [], travelMode: 'walking', unavailable: true };
     }
   };
 
-  const writeWaypointIds = (waypointIds) => {
+  const writeWaypointIds = (waypointIds, travelMode) => {
     const nextWaypointIds = toWaypointIds(waypointIds);
 
     try {
@@ -68,6 +68,7 @@
           storageKey,
           JSON.stringify({
             selectedWaypointIds: nextWaypointIds,
+            ...(travelMode === 'driving' ? { travelMode } : {}),
           })
         );
       }
@@ -76,22 +77,6 @@
     } catch (error) {
       return false;
     }
-  };
-
-  const buildPlannerUrl = (waypointIds) => {
-    const url = new URL(plannerUrl, window.location.href);
-
-    Array.from(url.searchParams.keys()).forEach((key) => {
-      if (key === 'waypoints' || key.startsWith('waypoints[')) {
-        url.searchParams.delete(key);
-      }
-    });
-
-    waypointIds.forEach((placeId, index) => {
-      url.searchParams.append(`waypoints[${index}]`, placeId);
-    });
-
-    return url.toString();
   };
 
   const getTabLabel = (count) =>
@@ -138,7 +123,7 @@
   };
 
   const syncSideTab = () => {
-    const waypointIds = readWaypointIds();
+    const { waypointIds } = readTrip();
     let sideTab = document.querySelector('[data-waypoints-side-tab]');
 
     if (waypointIds.length === 0) {
@@ -156,9 +141,27 @@
       document.body.appendChild(sideTab);
     }
 
-    sideTab.href = buildPlannerUrl(waypointIds);
+    sideTab.href = plannerUrl;
     sideTab.textContent = getTabLabel(waypointIds.length);
     sideTab.setAttribute('aria-label', getTabAriaLabel(waypointIds.length));
+  };
+
+  const showFailure = (link, message, full = false) => {
+    const notice = link.nextElementSibling;
+    if (notice?.matches('[data-waypoints-notice]')) {
+      const fallback = notice.querySelector('a');
+      fallback.href = full ? plannerUrl : link.href;
+      fallback.textContent = full ? strings.manageTrip : strings.openStop;
+      notice.querySelector('span').textContent = message;
+      notice.hidden = false;
+    }
+    announce(message);
+  };
+
+  const clearNotices = () => {
+    document.querySelectorAll('[data-waypoints-notice]:not([hidden])').forEach((notice) => {
+      notice.hidden = true;
+    });
   };
 
   document.addEventListener('click', (event) => {
@@ -184,9 +187,14 @@
       return;
     }
 
-    const waypointIds = readWaypointIds();
+    const { waypointIds, travelMode, unavailable } = readTrip();
 
     event.preventDefault();
+    clearNotices();
+    if (unavailable) {
+      showFailure(link, strings.storageUnavailable);
+      return;
+    }
 
     if (waypointIds.includes(placeId)) {
       syncSideTab();
@@ -195,14 +203,14 @@
     }
 
     if (waypointIds.length >= maxWaypoints) {
-      announce(strings.limitReached || 'The waypoint limit has been reached.');
+      showFailure(link, strings.limitReached, true);
       return;
     }
 
     const nextWaypointIds = [...waypointIds, placeId];
 
-    if (!writeWaypointIds(nextWaypointIds)) {
-      announce(strings.storageUnavailable || 'Your browser could not save this waypoint.');
+    if (!writeWaypointIds(nextWaypointIds, travelMode)) {
+      showFailure(link, strings.storageUnavailable);
       return;
     }
 
@@ -215,6 +223,13 @@
         { count: nextWaypointIds.length }
       )
     );
+  });
+
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      clearNotices();
+      syncSideTab();
+    }
   });
 
   if (document.readyState === 'loading') {

@@ -6,8 +6,9 @@ day-trip planners with Google Maps and Places data. The plugin source lives in
 
 ## Status
 
-The latest published release is **v1.0**. The v1.0 milestone completes the MVP
-release-readiness pass for a reusable WordPress.org submission candidate.
+The **v1.1 release candidate** adds driving directions, optional cross-page
+waypoints, and permission-based location lookup for nearby searches and map
+previews. Walking remains the default.
 
 Completed foundation work includes:
 
@@ -127,7 +128,7 @@ From `plugin/waypoints/`, build an installable WordPress admin zip with:
 ./tools/build-release-zip.sh
 ```
 
-The script creates `dist/waypoints-trip-planner-1.0.2.zip` at the repository root,
+The script creates `dist/waypoints-trip-planner-1.1.zip` at the repository root,
 installs production-only Composer autoload files into a temporary staging copy,
 and packages the final artifact with a top-level `waypoints-trip-planner/` directory
 suitable for **Plugins > Add New > Upload Plugin**.

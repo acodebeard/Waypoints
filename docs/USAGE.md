@@ -57,6 +57,9 @@ Add to Waypoints
 Editor behavior:
 
 - Insert the block from the block inserter.
+- Search is available only when cross-page waypoints are enabled with a
+  published planner page. Google Places receives the search text and any
+  configured default coordinates to favor nearby places.
 - In the block sidebar, search Google Places by name and choose the correct
   result.
 - Optionally assign one of the saved planner categories.
@@ -71,7 +74,9 @@ Frontend behavior:
   planner page with the waypoint in the URL.
 - If JavaScript is available, the button saves the waypoint in
   `sessionStorage`, leaves the visitor on the current page, and updates the
-  side tab.
+  side tab. The tab links to the planner without listing the saved stops in
+  the URL. If storage is unavailable, a separate link opens the selected stop
+  directly. If the trip is full, the link opens the planner to manage stops.
 
 ## Shortcode
 
@@ -151,8 +156,17 @@ With a configured planner, visitors can:
 - browse built-in or saved categories
 - run custom place searches
 - add, remove, clear, and reorder waypoints
+- choose walking or driving directions under **Trip waypoints**
 - request more results for category or custom searches
 - view the route preview and open Google Maps handoff links when enabled
+
+### Travel mode
+
+Trips start in **Walking** mode. Select **Driving** to update the route preview
+and Google Maps link without changing the starting point or the order of stops.
+Travel mode does not change nearby search results or straight-line distance labels.
+The current tab remembers the choice with the trip. **Clear trip** resets it to
+Walking. The selector is hidden when both the map preview and Maps link are off.
 
 ### Current location
 

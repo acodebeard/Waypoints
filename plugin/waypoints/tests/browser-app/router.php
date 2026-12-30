@@ -3,11 +3,13 @@ declare( strict_types=1 );
 
 require __DIR__ . '/bootstrap.php';
 
+use Acodebeard\PlanYourDay\Admin\SettingsPage;
 use Acodebeard\PlanYourDay\Frontend\CrossPageWaypoints;
 use Acodebeard\PlanYourDay\Frontend\FrontendAssets;
 use Acodebeard\PlanYourDay\Frontend\PlannerBlock;
 use Acodebeard\PlanYourDay\Frontend\PlannerRenderer;
 use Acodebeard\PlanYourDay\Frontend\PlannerShortcode;
+use Acodebeard\PlanYourDay\Google\GoogleApiCache;
 use Acodebeard\PlanYourDay\Planner\CategoryCatalog;
 use Acodebeard\PlanYourDay\Planner\DistanceFormatter;
 use Acodebeard\PlanYourDay\Planner\MapUrlBuilder;
@@ -46,6 +48,19 @@ switch ( $request_path ) {
 		http_response_code( 204 );
 		return;
 
+	case '/__enable-preview':
+		if ( 'POST' !== strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) ) ) {
+			plan_your_day_browser_send_text( 'Method Not Allowed', 405 );
+			return;
+		}
+
+		$options                              = plan_your_day_browser_default_options();
+		$options['map_preview_enabled']       = true;
+		$options['google_maps_embed_api_key'] = 'fixture-key';
+		update_option( Settings::OPTION_NAME, $options );
+		http_response_code( 204 );
+		return;
+
 	case '/__enable-cross-page':
 		if ( 'POST' !== strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) ) ) {
 			plan_your_day_browser_send_text( 'Method Not Allowed', 405 );
@@ -69,12 +84,26 @@ switch ( $request_path ) {
 		plan_your_day_browser_render_page( 'block' );
 		return;
 
+	case '/category-editor':
+		$settings = new Settings();
+		$editor   = new SettingsPage( $settings, new GoogleApiCache(), new BrowserSmokeGoogleApiClient(), new CategoryCatalog( $settings ) );
+		header( 'Content-Type: text/html; charset=utf-8' );
+		echo '<!DOCTYPE html><html lang="en"><title>Categories</title><body><form>';
+		$editor->render_field( [ 'key' => 'categories', 'type' => 'categories' ] );
+		echo '</form><script src="/plugin/waypoints/assets/js/admin-settings.js"></script></body></html>';
+		return;
+
 	case '/plain':
 		plan_your_day_browser_render_page( 'plain' );
 		return;
 
 	case '/external':
 		plan_your_day_browser_render_page( 'external' );
+		return;
+
+	case '/second/planner':
+		$GLOBALS['plan_your_day_browser_home_path'] = '/second';
+		plan_your_day_browser_render_page( 'planner' );
 		return;
 
 	case '/planner':

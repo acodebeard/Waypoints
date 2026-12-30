@@ -98,5 +98,5 @@ cd plugin/waypoints
 ./tools/build-release-zip.sh
 ```
 
-The script writes `dist/waypoints-trip-planner-1.0.2.zip` at the repository root, which
+The script writes `dist/waypoints-trip-planner-1.1.zip` at the repository root, which
 can be uploaded through the WordPress Plugins screen.

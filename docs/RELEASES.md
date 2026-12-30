@@ -62,9 +62,9 @@ Composer on the server.
 The formatted `plugin/waypoints/readme.html` preview is excluded from the
 installable zip. The canonical `readme.txt` remains in the plugin package.
 
-Current v1.0.2 artifact:
+Expected v1.1 artifact:
 
-- filename: `waypoints-trip-planner-1.0.2.zip`
+- filename: `waypoints-trip-planner-1.1.zip`
 
 ## WordPress.org Readme And Listing Assets
 
@@ -79,6 +79,7 @@ artwork only:
 - `assets/icon-128x128.png`
 - `assets/icon-256x256.png`
 - `assets/screenshot-1.png`
+- `assets/screenshot-2.png`
 
 Do not put WordPress.org listing icons or screenshots in
 `plugin/waypoints/assets/`; that directory is reserved for plugin runtime CSS,
@@ -100,7 +101,7 @@ Before publishing a listing-only update, run:
 ```sh
 php plugin/waypoints/tools/check-wp-submission-readiness.php --plugin-dir=plugin/waypoints
 tidy -errors -quiet plugin/waypoints/readme.html
-identify -format '%f %wx%h %m %b\n' assets/icon-128x128.png assets/icon-256x256.png assets/screenshot-1.png
+identify -format '%f %wx%h %m %b\n' assets/icon-128x128.png assets/icon-256x256.png assets/screenshot-1.png assets/screenshot-2.png
 ```
 
 ## WordPress.org SVN releases

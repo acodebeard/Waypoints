@@ -56,6 +56,21 @@ final class SettingsTest extends TestCase {
 		self::assertSame( "10.0.0.0/8\n2001:db8::/32", $sanitized['trusted_proxy_cidrs'] );
 	}
 
+	public function test_upgrade_replaces_only_the_old_current_location_default(): void {
+		foreach ( [ 'Current location handoff' => 'Current location', 'Start here' => 'Start here' ] as $label => $expected ) {
+			update_option(
+				Settings::OPTION_NAME,
+				[
+					'allowed_start_modes' => [ 'default', 'current' ],
+					'interface_copy'      => [ 'start_mode_current_label' => $label ],
+				]
+			);
+			$settings = new Settings();
+			self::assertContains( 'current', $settings->get_allowed_start_modes() );
+			self::assertSame( $expected, $settings->get_frontend_copy_value( 'start_mode_current_label' ) );
+		}
+	}
+
 	public function test_defaults_use_eight_google_results(): void {
 		self::assertSame( 8, Settings::defaults()['result_count'] );
 	}

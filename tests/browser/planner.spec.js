@@ -1,7 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
 const START_PANEL_ANIMATION_MS = 480;
-const WAYPOINTS_STORAGE_KEY = 'waypointsTripState:v1';
 
 function trackBrowserErrors(page) {
   const errors = [];
@@ -97,6 +96,9 @@ test('cross-page add link stores, dedupes, links, hydrates planner, and clears s
 
   const addLink = page.locator('[data-waypoints-add][data-waypoints-place-id="coffee-1"]');
   await expect(addLink).toBeVisible();
+  await expect(addLink).toHaveAccessibleName('Add to waypoints Harbor Coffee');
+  const storageKey = await page.evaluate(() => window.waypointsCrossPage.storageKey);
+  expect(storageKey).not.toBe('waypointsTripState:v1');
   await expect(page.locator('[data-waypoints-side-tab]')).toHaveCount(0);
 
   const externalUrl = page.url();
@@ -108,7 +110,7 @@ test('cross-page add link stores, dedupes, links, hydrates planner, and clears s
   await expect(sideTab).toHaveText('1 waypoint');
   await expect
     .poll(() =>
-      page.evaluate((key) => sessionStorage.getItem(key), WAYPOINTS_STORAGE_KEY)
+      page.evaluate((key) => sessionStorage.getItem(key), storageKey)
     )
     .toBe(JSON.stringify({ selectedWaypointIds: ['coffee-1'] }));
 
@@ -116,15 +118,15 @@ test('cross-page add link stores, dedupes, links, hydrates planner, and clears s
   await expect(sideTab).toHaveText('1 waypoint');
   await expect
     .poll(() =>
-      page.evaluate((key) => sessionStorage.getItem(key), WAYPOINTS_STORAGE_KEY)
+      page.evaluate((key) => sessionStorage.getItem(key), storageKey)
     )
     .toBe(JSON.stringify({ selectedWaypointIds: ['coffee-1'] }));
 
   const tabHref = await sideTab.getAttribute('href');
   expect(tabHref).toContain('/planner');
-  expect(tabHref).toContain('waypoints%5B0%5D=coffee-1');
+  expect(new URL(tabHref).search).toBe('');
 
-  await page.goto('/planner');
+  await sideTab.click();
   await expect(page.locator('[data-waypoints-side-tab]')).toHaveCount(0);
   await expect(page.locator('[data-plan-root]')).toBeVisible();
   await expect(page.locator('[data-plan-trip-list] > li')).toHaveCount(1);
@@ -134,13 +136,200 @@ test('cross-page add link stores, dedupes, links, hydrates planner, and clears s
   await expect(page.locator('[data-plan-trip-empty]')).toBeVisible();
   await expect
     .poll(() =>
-      page.evaluate((key) => sessionStorage.getItem(key), WAYPOINTS_STORAGE_KEY)
+      page.evaluate((key) => sessionStorage.getItem(key), storageKey)
     )
     .toBeNull();
 
-  await page.goto('/external');
+  await page.reload();
+  await expect(page.locator('[data-plan-trip-empty]')).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(externalUrl);
   await expect(page.locator('[data-waypoints-side-tab]')).toHaveCount(0);
+  await page.goForward();
+  await expect(page.locator('[data-plan-trip-empty]')).toBeVisible();
 
+  await assertNoBrowserErrors();
+});
+
+test('direct waypoint links are consumed once without losing unrelated URL state', async ({ page }) => {
+  await page.goto('/planner?waypoints%5B0%5D=coffee-1&waypoints%5B1%5D=coffee-2&other=value#trip');
+  const rows = page.locator('[data-plan-trip-list] li');
+  await expect(rows).toHaveCount(2);
+  await expect(page).toHaveURL(/planner\?other=value#trip$/);
+  await page.locator('button[value="coffee-2:up"]').click();
+  await page.reload();
+  await expect(rows.first()).toHaveAttribute('data-waypoint-id', 'coffee-2');
+  await waitForPlannerResponse(page, 'route', () => rows.first().locator('[data-plan-action="remove-waypoint"]').click());
+  await page.reload();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute('data-waypoint-id', 'coffee-1');
+});
+
+test('same-origin sites do not restore another site’s stops or unscoped legacy trips', async ({ page, request }) => {
+  expect((await request.post('/__enable-cross-page')).status()).toBe(204);
+  await page.goto('/external');
+  await page.locator('[data-waypoints-add]').click();
+  await page.evaluate(() => sessionStorage.setItem('waypointsTripState:v1', JSON.stringify({ selectedWaypointIds: ['coffee-2'] })));
+  const posts = [];
+  page.on('request', (req) => { if (req.method() === 'POST') posts.push(req.url()); });
+  await page.goto('/second/planner');
+  await expect(page.locator('[data-plan-root].is-enhanced [data-plan-trip-empty]')).toBeVisible();
+  expect(posts).toEqual([]);
+  await page.goto('/planner');
+  await expect(page.locator('[data-plan-trip-list] li')).toHaveCount(1);
+  await expect(page.locator('[data-plan-trip-list]')).toContainText('Harbor Coffee');
+});
+
+test('blocked writes and a full trip offer visible keyboard-accessible alternatives', async ({ page, request }) => {
+  expect((await request.post('/__enable-cross-page')).status()).toBe(204);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/external');
+  const add = page.locator('[data-waypoints-add]');
+  const notice = page.locator('[data-waypoints-notice]');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException('Quota exceeded', 'QuotaExceededError'); };
+  });
+  await add.press('Enter');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('could not save');
+  await page.keyboard.press('Tab');
+  await expect(notice.getByRole('link')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-plan-trip-list]')).toContainText('Harbor Coffee');
+  await expect(page).not.toHaveURL(/waypoints/);
+  await page.goto('/external');
+  await page.evaluate(() => {
+    const { storageKey, maxWaypoints } = window.waypointsCrossPage;
+    sessionStorage.setItem(storageKey, JSON.stringify({
+      selectedWaypointIds: Array.from({ length: maxWaypoints }, (_, index) => 'stop-' + index),
+    }));
+  });
+  await add.click();
+  await expect(notice).toContainText('limit');
+  await expect(notice.getByRole('link', { name: /remove a stop/ })).toHaveAttribute('href', /\/planner$/);
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('Blocked', 'SecurityError'); } });
+  });
+  await add.click();
+  await expect(notice).toContainText('could not save');
+  await expect(notice.getByRole('link')).toHaveAttribute('href', /coffee-1/);
+});
+
+test('adding a stop on another page keeps a driving trip in the same tab', async ({ page, request }) => {
+  expect((await request.post('/__enable-cross-page')).status()).toBe(204);
+  await page.goto('/planner');
+  await page.getByText('Driving', { exact: true }).click();
+  await waitForPlannerResponse(page, 'browse', () =>
+    page.locator('[data-plan-category-button][data-category-key="coffee"]').click()
+  );
+  await waitForPlannerResponse(page, 'route', () =>
+    page.locator('[data-plan-results-list] button[data-place-id="coffee-2"]').click()
+  );
+  await expect(page.locator('[data-plan-open-link]')).toHaveAttribute('href', /travelmode=driving/);
+  await page.goto('/external');
+  await page.locator('[data-waypoints-add]').click();
+  await page.locator('[data-waypoints-side-tab]').click();
+  await expect(page.getByRole('radio', { name: 'Driving' })).toBeChecked();
+  await expect(page.locator('[data-plan-trip-list] > li')).toHaveCount(2);
+  await expect(page.locator('[data-plan-open-link]')).toHaveAttribute('href', /travelmode=driving/);
+});
+
+test('travel mode changes directions without losing stops or repeating searches', async ({ page, request }) => {
+  const assertNoBrowserErrors = trackBrowserErrors(page);
+  expect((await request.post('/__enable-preview')).status()).toBe(204);
+  await page.route('https://www.google.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Map' }));
+  await page.goto('/shortcode');
+  const walking = page.getByRole('radio', { name: 'Walking' });
+  const driving = page.getByRole('radio', { name: 'Driving' });
+  const preview = page.locator('[data-plan-iframe]');
+  const handoff = page.locator('[data-plan-open-link]');
+  await expect(walking).toBeChecked();
+  await waitForPlannerResponse(page, 'browse', () =>
+    page.locator('[data-plan-category-button][data-category-key="coffee"]').click()
+  );
+  const add = (id) => waitForPlannerResponse(page, 'route', () =>
+    page.locator(`[data-plan-results-list] button[data-place-id="${id}"]`).click()
+  );
+  await add('coffee-1');
+  await expect(preview).toHaveAttribute('src', /[?&]mode=walking/);
+  await expect(handoff).toHaveAttribute('href', /travelmode=walking/);
+
+  const posts = [];
+  page.on('request', (req) => {
+    if (req.method() === 'POST') posts.push(req.url());
+  });
+  await walking.press('ArrowRight');
+  await expect(driving).toBeChecked();
+  await expect(driving).toBeFocused();
+  await expect(preview).toHaveAttribute('src', /[?&]mode=driving/);
+  await expect(handoff).toHaveAttribute('href', /travelmode=driving/);
+  expect(posts).toEqual([]);
+  const response = await add('coffee-2');
+  expect((await response.json()).route.mapsUrl).toContain('travelmode=driving');
+  await page.locator('button[name="move_waypoint"][value="coffee-2:up"]').click();
+  await expect(handoff).toHaveAttribute('href', /destination_place_id=coffee-1/);
+  await expect(handoff).toHaveAttribute('href', /travelmode=driving/);
+  await expect(preview).toHaveAttribute('src', /[?&]mode=driving/);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.reload();
+  await expect(driving).toBeChecked();
+  await expect(preview).toHaveAttribute('src', /[?&]mode=driving/);
+  await expect(page.locator('[data-plan-trip-list] > li')).toHaveCount(2);
+  await expect(page.locator('.plan-your-day__travel-mode')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByText('Walking', { exact: true }).click();
+  await expect(handoff).toHaveAttribute('href', /travelmode=walking/);
+  await expect(preview).toHaveAttribute('src', /[?&]mode=walking/);
+  await page.getByText('Driving', { exact: true }).click();
+  await waitForPlannerResponse(page, 'route', () => page.locator('[data-plan-clear-trip]').click());
+  await expect(walking).toBeChecked();
+  await assertNoBrowserErrors();
+});
+
+test('category editor clones indexed rows and preserves existing fields and keyboard sorting', async ({ page }) => {
+  const assertNoBrowserErrors = trackBrowserErrors(page);
+  await page.goto('/category-editor');
+  const rows = page.locator('[data-plan-category-row]');
+  const count = await rows.count();
+  const add = page.locator('[data-plan-add-category]');
+  await add.click();
+  const label = page.locator(`[name="plan_your_day_settings[categories][${count}][label]"]`);
+  await label.fill('Tea & <Coffee>');
+  await add.click();
+  await expect(rows).toHaveCount(count + 2);
+  await expect(label).toHaveValue('Tea & <Coffee>');
+  await expect(rows.last().locator('textarea')).toHaveAttribute('name', `plan_your_day_settings[categories][${count + 1}][description]`);
+  await rows.last().locator('[data-plan-category-drag-handle]').press('ArrowUp');
+  await expect(rows.last().locator('input[type="text"]').first()).toHaveValue('Tea & <Coffee>');
+  await expect(rows.last().locator('[data-plan-category-sort-order]')).toHaveValue(String((count + 2) * 10));
+  await assertNoBrowserErrors();
+});
+
+test('custom search treats place names as text and keeps rows on collapse', async ({ page }) => {
+  const assertNoBrowserErrors = trackBrowserErrors(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.route('**/wp-json/waypoints/v1/browse', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.browse.searchResults[0].label = 'Tea & <b>Coffee</b>';
+    json.browse.searchResults[0].maps_uri = 'data:text/plain,invalid';
+    await route.fulfill({ response, json });
+  });
+  await page.goto('/shortcode');
+  const search = page.locator('[data-plan-category-search]');
+  await search.fill('coffee near me');
+  await waitForPlannerResponse(page, 'browse', () => search.press('Enter'));
+  const row = page.locator('[data-plan-custom-results-panel] [data-result-id="coffee-1"]');
+  await expect(row.locator('h4')).toHaveText('Tea & <b>Coffee</b>');
+  await expect(row.locator('b, a[href]')).toHaveCount(0);
+  const original = await row.elementHandle();
+  const toggle = page.locator('[data-plan-custom-results-button]');
+  await toggle.click();
+  await expect(row).toBeHidden();
+  await toggle.click();
+  await expect(row).toBeVisible();
+  expect(await original.evaluate((node) => node.isConnected)).toBe(true);
   await assertNoBrowserErrors();
 });
 
@@ -167,6 +356,7 @@ test('shortcode planner covers browse, load more, add, reorder, remove, and clea
   await expect(results).toHaveCount(2);
   await expect(results.nth(0)).toContainText('Harbor Coffee');
   await expect(results.nth(1)).toContainText('Sunrise Cafe');
+  const originalResult = await results.first().elementHandle();
   await expect(page.locator('[data-plan-load-more-button]')).toBeVisible();
 
   await waitForPlannerResponse(page, 'browse', () =>
@@ -176,7 +366,8 @@ test('shortcode planner covers browse, load more, add, reorder, remove, and clea
   await expect(results).toHaveCount(4);
   await expect(results.nth(2)).toContainText('Coastal Roasters');
   await expect(results.nth(3)).toContainText('Boardwalk Espresso');
-  await expect(page.locator('[data-plan-load-more-button]')).toHaveCount(0);
+  await expect(page.locator('[data-plan-load-more-button]')).toBeHidden();
+  expect(await originalResult.evaluate((node) => node.isConnected)).toBe(true);
 
   const waypointStatus = page.locator('[data-plan-waypoint-status]');
   await expect(waypointStatus).toBeVisible();
@@ -193,6 +384,11 @@ test('shortcode planner covers browse, load more, add, reorder, remove, and clea
   const tripItems = page.locator('[data-plan-trip-list] > li');
   await expect(tripItems).toHaveCount(1);
   await expect(tripItems.nth(0)).toContainText('Harbor Coffee');
+  const originalStop = await tripItems.first().elementHandle();
+  await expect(firstAddButton).toBeHidden();
+  await expect(results.first().locator('.plan-your-day__result-added')).toBeVisible();
+  await expect(tripItems.first().locator('[value="coffee-1:down"]')).toBeDisabled();
+  expect(await originalResult.evaluate((node) => node.isConnected)).toBe(true);
   await expect(waypointStatus).toHaveText('1 waypoint added');
   const scrollAfterAdd = await page.evaluate(() => window.scrollY);
   expect(Math.abs(scrollAfterAdd - scrollBeforeAdd)).toBeLessThanOrEqual(1);
@@ -217,6 +413,7 @@ test('shortcode planner covers browse, load more, add, reorder, remove, and clea
 
   await expect(tripItems).toHaveCount(2);
   await expect(tripItems.nth(1)).toContainText('Sunrise Cafe');
+  await expect(tripItems.first().locator('[value="coffee-1:down"]')).toBeEnabled();
   await expect(waypointStatus).toHaveText('2 waypoints added');
   await expect(
     page.locator('[data-waypoint-id="coffee-2"] button[name="remove_waypoint"]')
@@ -225,7 +422,11 @@ test('shortcode planner covers browse, load more, add, reorder, remove, and clea
   await page.locator('button[name="move_waypoint"][value="coffee-2:up"]').click();
 
   await expect(tripItems.nth(0)).toContainText('Sunrise Cafe');
-  await expect(page.locator('[data-plan-trip-heading]')).toBeFocused();
+  expect(await originalStop.evaluate((node) => node.isConnected && !node.nextElementSibling)).toBe(true);
+  await expect(tripItems.last().locator('[value="coffee-1:down"]')).toBeDisabled();
+  await expect(tripItems.first().locator('[value="coffee-2:up"]')).toBeDisabled();
+  await expect(tripItems.first().locator('[value="coffee-2:down"]')).not.toBeFocused();
+  await expect(page.locator('[data-plan-trip-heading]')).not.toBeFocused();
 
   await waitForPlannerResponse(page, 'route', () =>
     page.locator('[data-waypoint-id="coffee-1"] button[name="remove_waypoint"]').click()
@@ -233,17 +434,104 @@ test('shortcode planner covers browse, load more, add, reorder, remove, and clea
 
   await expect(tripItems).toHaveCount(1);
   await expect(tripItems.nth(0)).toContainText('Sunrise Cafe');
+  await expect(firstAddButton).toBeVisible();
+  await expect(tripItems.first().locator('[value="coffee-2:down"]')).toBeDisabled();
   await expect(
     page.locator('[data-waypoint-id="coffee-2"] button[name="remove_waypoint"]')
-  ).toBeFocused();
+  ).not.toBeFocused();
 
   await waitForPlannerResponse(page, 'route', () => page.locator('[data-plan-clear-trip]').click());
 
   await expect(page.locator('[data-plan-trip-empty]')).toBeVisible();
   await expect(waypointStatus).toHaveText('Add some waypoints!');
-  await expect(page.locator('[data-plan-trip-heading]')).toBeFocused();
+  await expect(page.locator('[data-plan-trip-heading]')).not.toBeFocused();
+  await expect(page.locator('[data-plan-category-search]')).not.toBeFocused();
 
   await assertNoBrowserErrors();
+});
+
+test('keyboard reorder keeps focus on the moved stop at both ends and in the middle', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/planner?waypoints[]=coffee-1&waypoints[]=coffee-2&waypoints[]=coffee-3');
+  const rows = page.locator('[data-plan-trip-list] > li');
+  await expect(rows).toHaveCount(3);
+  const up = page.locator('button[value="coffee-3:up"]');
+  const down = page.locator('button[value="coffee-3:down"]');
+  await up.focus();
+  for (const [index, control] of [[1, up], [0, down], [1, down], [2, up]]) {
+    await page.keyboard.press('Enter');
+    await expect(rows.nth(index)).toHaveAttribute('data-waypoint-id', 'coffee-3');
+    await expect(control).toBeFocused();
+  }
+});
+
+test('keyboard add, remove and clear recover focus near the action without focusing the heading', async ({ page }) => {
+  await page.goto('/planner?category=coffee');
+  const first = page.locator('[data-plan-action="add-waypoint"][data-place-id="coffee-1"]');
+  const second = page.locator('[data-plan-action="add-waypoint"][data-place-id="coffee-2"]');
+  const search = page.locator('[data-plan-category-search]');
+  const clear = page.locator('[data-plan-clear-trip]');
+  const activate = (control) => waitForPlannerResponse(page, 'route', () => control.press('Enter'));
+  await activate(first);
+  await expect(second).toBeFocused();
+  await activate(second);
+  await expect(page.locator('[data-plan-load-more-button]')).toBeFocused();
+  await waitForPlannerResponse(page, 'route', () => clear.press('Space'));
+  await expect(search).toBeFocused();
+  await expect(page.locator('[data-plan-live-region]')).not.toBeEmpty();
+
+  await page.goto('/planner?waypoints[]=coffee-1&waypoints[]=coffee-2&waypoints[]=coffee-3');
+  const remove = (n) => page.locator('button[name="remove_waypoint"][value="coffee-' + n + '"]');
+  await activate(remove(2));
+  await expect(remove(3)).toBeFocused();
+  await activate(remove(3));
+  await expect(remove(1)).toBeFocused();
+  await activate(remove(1));
+  await expect(search).toBeFocused();
+});
+
+test('a failed keyboard clear returns focus to the re-enabled button for retry', async ({ page }) => {
+  await page.goto('/planner?waypoints[]=coffee-1');
+  await expect(page.locator('[data-plan-trip-list] li')).toHaveCount(1);
+  await page.route('**/waypoints/v1/route', (route) =>
+    route.fulfill({ status: 503, json: { message: 'Please try again.' } }), { times: 1 });
+  const clear = page.locator('[data-plan-clear-trip]');
+  await clear.press('Enter');
+  await expect(page.locator('[data-plan-messages]')).toContainText('Please try again.');
+  await expect(clear).toBeFocused();
+  await waitForPlannerResponse(page, 'route', () => page.keyboard.press('Enter'));
+  await expect(page.locator('[data-plan-category-search]')).toBeFocused();
+});
+
+test('a delayed clear never steals focus after the user moves on', async ({ page }) => {
+  await page.goto('/planner?waypoints[]=coffee-1');
+  await expect(page.locator('[data-plan-trip-list] li')).toHaveCount(1);
+  let resume;
+  const pending = new Promise((resolve) => { resume = resolve; });
+  await page.route('**/waypoints/v1/route', async (route) => {
+    await pending;
+    await route.continue();
+  }, { times: 1 });
+  const clear = page.locator('[data-plan-clear-trip]');
+  await clear.press('Enter');
+  await expect(clear).toBeDisabled();
+  await page.keyboard.press('Tab');
+  const focused = await page.locator(':focus').elementHandle();
+  resume();
+  await expect(clear).toBeHidden();
+  expect(await focused.evaluate((el) => el === document.activeElement)).toBe(true);
+});
+
+test.describe('touch trip controls', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test('tapping clear does not transfer focus to the header or search', async ({ page }) => {
+    await page.goto('/planner?waypoints[]=coffee-1');
+    await expect(page.locator('[data-plan-trip-list] li')).toHaveCount(1);
+    await waitForPlannerResponse(page, 'route', () => page.locator('[data-plan-clear-trip]').tap());
+    await expect(page.locator('[data-plan-trip-empty]')).toBeVisible();
+    await expect(page.locator('[data-plan-trip-heading]')).not.toBeFocused();
+    await expect(page.locator('[data-plan-category-search]')).not.toBeFocused();
+  });
 });
 
 test('block render boots the planner and category browse works', async ({ page }) => {
@@ -299,6 +587,52 @@ test('current location updates nearby results and keeps the selected trip', asyn
   await expect(distances.first()).toContainText('Test Harbor');
   await expect(page.locator('[data-plan-trip-list] li')).toHaveCount(2);
   await assertNoBrowserErrors();
+});
+
+test('leaving Current discards its map and nearby results even if the new request fails', async ({ page, request, context }) => {
+  expect((await request.post('/__enable-preview')).status()).toBe(204);
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 37.776213, longitude: -122.417012 });
+  const maps = [];
+  await page.route('https://www.google.com/**', (route) => {
+    maps.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: 'Map' });
+  });
+  await page.goto('/shortcode?category=coffee&waypoints[]=coffee-1&waypoints[]=coffee-2');
+  await expect(page.locator('[data-plan-trip-list] li')).toHaveCount(2);
+  const preview = page.locator('[data-plan-iframe]');
+  const handoff = page.locator('[data-plan-open-link]');
+  await waitForPlannerResponse(page, 'browse', () => page.getByText('Current location', { exact: true }).click());
+  await expect(preview).toHaveAttribute('src', /37\.7762/);
+  await preview.scrollIntoViewIfNeeded();
+  await expect.poll(() => maps.some((url) => url.includes('37.7762'))).toBe(true);
+  maps.length = 0;
+  let resume;
+  const pending = new Promise((resolve) => { resume = resolve; });
+  await page.route('**/waypoints/v1/browse', async (route) => {
+    await pending;
+    await route.fulfill({ status: 429, json: { message: 'Please retry.' } });
+  }, { times: 1 });
+  await page.locator('.plan-your-day__start-option').filter({ hasText: 'Test Harbor' }).click();
+  await expect(preview).not.toHaveAttribute('src', /.+/);
+  await expect(handoff).not.toHaveAttribute('href', /.+/);
+  await expect(page.locator('[data-plan-results-list] li')).toHaveCount(0);
+  await page.getByText('Driving', { exact: true }).click();
+  resume();
+  await expect(page.locator('[data-plan-messages]')).toContainText('Please retry.');
+  await page.getByText('Walking', { exact: true }).click();
+  await expect(page.locator('[data-plan-messages]')).toContainText('Please retry.');
+  await page.getByText('Driving', { exact: true }).click();
+  await page.locator('button[value="coffee-2:up"]').click();
+  await expect(page.locator('[data-plan-trip-list] li').first()).toHaveAttribute('data-waypoint-id', 'coffee-2');
+  await expect(preview).not.toHaveAttribute('src', /.+/);
+  await expect(handoff).not.toHaveAttribute('href', /.+/);
+  const retry = await waitForPlannerResponse(page, 'browse', () =>
+    page.locator('[data-plan-category-button][data-category-key="coffee"]').click()
+  );
+  expect(retry.request().postDataJSON()).not.toHaveProperty('current_latitude');
+  await expect(preview).toHaveAttribute('src', /mode=driving/);
+  expect(maps.some((url) => url.includes('37.7762'))).toBe(false);
 });
 
 test('choosing location first waits for a search before sending coordinates and supports retry', async ({ page }) => {
@@ -498,6 +832,18 @@ test('start options stay open until manually toggled', async ({ page }) => {
   await expect(panel).toBeVisible();
 
   await assertNoBrowserErrors();
+});
+
+test('planner warnings have no list markers or indentation', async ({ page }) => {
+  await page.goto('/shortcode?waypoints%5B0%5D=missing-place');
+  const messages = page.locator('[data-plan-messages]');
+  const warning = messages.getByRole('alert').first();
+  await expect(warning).toBeVisible();
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(messages).toHaveCSS('padding-inline-start', '0px');
+    await expect(warning).toHaveCSS('list-style-type', 'none');
+  }
 });
 
 test('planner cards stay inside a constrained content column', async ({ page }) => {

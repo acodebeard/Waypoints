@@ -28,6 +28,12 @@ if ( ! function_exists( 'esc_html' ) ) {
 	}
 }
 
+if ( ! function_exists( 'esc_textarea' ) ) {
+	function esc_textarea( string $text ): string {
+		return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+	}
+}
+
 if ( ! function_exists( 'esc_html__' ) ) {
 	function esc_html__( string $text, ?string $domain = null ): string {
 		unset( $domain );
@@ -114,14 +120,6 @@ if ( ! function_exists( 'number_format_i18n' ) ) {
 	}
 }
 
-if ( ! function_exists( 'current_user_can' ) ) {
-	function current_user_can( string $capability ): bool {
-		unset( $capability );
-
-		return false;
-	}
-}
-
 if ( ! function_exists( 'admin_url' ) ) {
 	function admin_url( string $path = '' ): string {
 		return plan_your_day_browser_join_url( plan_your_day_browser_base_url() . '/wp-admin', $path );
@@ -130,7 +128,7 @@ if ( ! function_exists( 'admin_url' ) ) {
 
 if ( ! function_exists( 'home_url' ) ) {
 	function home_url( string $path = '' ): string {
-		return plan_your_day_browser_join_url( plan_your_day_browser_base_url(), $path );
+		return plan_your_day_browser_join_url( plan_your_day_browser_base_url() . ( $GLOBALS['plan_your_day_browser_home_path'] ?? '' ), $path );
 	}
 }
 

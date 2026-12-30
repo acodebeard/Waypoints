@@ -2,6 +2,18 @@
 declare( strict_types=1 );
 
 namespace {
+	function check_ajax_referer( string $action, string $key, bool $stop ): bool {
+		return ! $stop && ( $_POST[ $key ] ?? '' ) === wp_create_nonce( $action );
+	}
+
+	function wp_send_json_error( array $data, int $status ): never {
+		throw new RuntimeException( $data['message'], $status );
+	}
+
+	function wp_send_json_success( array $data ): never {
+		throw new RuntimeException( 'ok', 200 );
+	}
+
 	if ( ! function_exists( 'register_block_type_from_metadata' ) ) {
 		function register_block_type_from_metadata( string $path, array $args = [] ): array {
 			$GLOBALS['plan_your_day_test_registered_blocks'][] = [
@@ -176,6 +188,7 @@ namespace Acodebeard\PlanYourDay\Tests {
 			self::assertStringContainsString( 'data-waypoints-category="coffee"', $output );
 			self::assertStringContainsString( 'class="waypoints-add-link wp-block-waypoints-add-to-waypoints is-style-fill custom-class"', $output );
 			self::assertStringContainsString( '>Add stop <span', $output );
+			self::assertStringNotContainsString( 'aria-label=', $output );
 		}
 
 		public function test_render_returns_empty_string_when_feature_is_unavailable_or_place_is_invalid(): void {
@@ -197,6 +210,58 @@ namespace Acodebeard\PlanYourDay\Tests {
 			self::assertSame( '', $block->render( [ 'placeId' => '!!' ] ) );
 		}
 
+		public function test_disabled_lookup_does_not_send_queries_or_issue_a_nonce(): void {
+			$client = new AddToWaypointsBlockTestGoogleApiClient();
+			$block  = $this->build_block( $client );
+			$block->register();
+			$inline = $GLOBALS['plan_your_day_test_inline_scripts'][ FrontendAssets::ADD_TO_WAYPOINTS_BLOCK_EDITOR_SCRIPT_HANDLE ][0]['data'];
+			self::assertStringContainsString( '"placeLookupNonce":""', $inline );
+			self::assertStringContainsString( 'Enable cross-page waypoints', $inline );
+			self::assertNotEmpty( $block->lookup_places( 'Harbor Coffee' )['error'] );
+
+			$this->save_settings( [ 'cross_page_waypoints_enabled' => '1', 'planner_page_id' => '42' ] );
+			add_filter( 'waypoints_cross_page_waypoints_available', static fn(): bool => false );
+			self::assertNotEmpty( $this->build_block( $client )->lookup_places( 'Harbor Coffee' )['error'] );
+			self::assertSame( '', $client->last_query );
+		}
+
+		public function test_editor_lookup_checks_permissions_nonce_feature_and_post_body_before_search(): void {
+			$client   = new AddToWaypointsBlockTestGoogleApiClient();
+			$original = $_POST;
+			$request  = function ( int $expected ) use ( $client ): void {
+				try {
+					$this->build_block( $client )->handle_place_lookup_request();
+					self::fail( 'Expected an AJAX response.' );
+				} catch ( \RuntimeException $response ) {
+					self::assertSame( $expected, $response->getCode(), $response->getMessage() );
+				}
+			};
+
+			try {
+				$this->save_settings( [ 'cross_page_waypoints_enabled' => '1', 'planner_page_id' => '42' ] );
+				$_POST = [ 'query' => 'Harbor Coffee', 'nonce' => wp_create_nonce( 'waypoints_add_to_waypoints_place_lookup' ) ];
+				$request( 403 );
+				$GLOBALS['plan_your_day_test_can_edit_posts'] = true;
+				$_POST['nonce'] = 'invalid';
+				$request( 403 );
+				$_POST['nonce'] = wp_create_nonce( 'waypoints_add_to_waypoints_place_lookup' );
+				$this->save_settings( [] );
+				$request( 403 );
+				$this->save_settings( [ 'cross_page_waypoints_enabled' => '1', 'planner_page_id' => '42' ] );
+				unset( $_POST['query'] );
+				$request( 400 );
+				$_POST['query'] = [ 'not a string' ];
+				$request( 400 );
+				self::assertSame( '', $client->last_query );
+				$_POST['query'] = ' Harbor Coffee ';
+				$request( 200 );
+				self::assertSame( 'Harbor Coffee', $client->last_query );
+			} finally {
+				$_POST = $original;
+				unset( $GLOBALS['plan_your_day_test_can_edit_posts'] );
+			}
+		}
+
 		public function test_lookup_places_uses_default_coordinates_and_returns_compact_place_options(): void {
 			if ( ! class_exists( AddToWaypointsBlock::class ) ) {
 				self::fail( 'AddToWaypointsBlock class should exist.' );
@@ -204,8 +269,10 @@ namespace Acodebeard\PlanYourDay\Tests {
 
 			$this->save_settings(
 				[
-					'default_location_latitude'  => '37.7749',
-					'default_location_longitude' => '-122.4194',
+					'cross_page_waypoints_enabled' => '1',
+					'planner_page_id'              => '42',
+					'default_location_latitude'    => '37.7749',
+					'default_location_longitude'   => '-122.4194',
 				]
 			);
 			$google_api_client = new AddToWaypointsBlockTestGoogleApiClient(

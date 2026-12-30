@@ -21,9 +21,10 @@ directory used by the WordPress.org plugin SVN repository. Current files:
 - `assets/icon-128x128.png`
 - `assets/icon-256x256.png`
 - `assets/screenshot-1.png`
+- `assets/screenshot-2.png`
 
-The screenshot caption lives in `plugin/waypoints/readme.txt` under
-`== Screenshots ==`. Keep the matching caption in `plugin/waypoints/readme.html`
+The screenshot captions live in `plugin/waypoints/readme.txt` under
+`== Screenshots ==`. Keep the matching captions in `plugin/waypoints/readme.html`
 in sync.
 
 Do not move these files into `plugin/waypoints/assets/`; that directory is for
@@ -46,5 +47,5 @@ Before publishing a listing-only update, run:
 ```sh
 php plugin/waypoints/tools/check-wp-submission-readiness.php --plugin-dir=plugin/waypoints
 tidy -errors -quiet plugin/waypoints/readme.html
-identify -format '%f %wx%h %m %b\n' assets/icon-128x128.png assets/icon-256x256.png assets/screenshot-1.png
+identify -format '%f %wx%h %m %b\n' assets/icon-128x128.png assets/icon-256x256.png assets/screenshot-1.png assets/screenshot-2.png
 ```

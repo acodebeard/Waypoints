@@ -511,6 +511,11 @@ final class PlannerRoutes {
 				'validate_callback' => [ $this, 'validate_loose_waypoints' ],
 				'default'           => [],
 			],
+			'travel_mode'        => [
+				'type'    => 'string',
+				'enum'    => [ 'walking', 'driving' ],
+				'default' => 'walking',
+			],
 			'start_mode'         => [
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_key',
@@ -650,6 +655,7 @@ final class PlannerRoutes {
 			'loaded_result_ids' => (array) $request->get_param( 'loaded_result_ids' ),
 			'waypoints'         => (array) $request->get_param( 'waypoints' ),
 			'start_mode'        => (string) $request->get_param( 'start_mode' ),
+			'travel_mode'       => $request->get_param( 'travel_mode' ),
 			'custom_start'      => (string) $request->get_param( 'custom_start' ),
 		];
 

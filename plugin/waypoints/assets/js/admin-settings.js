@@ -191,6 +191,11 @@
       return;
     }
 
+    const rowTemplate = template.content.querySelector(CATEGORY_ROW_SELECTOR);
+    if (!rowTemplate) {
+      return;
+    }
+
     let nextIndex = rows.querySelectorAll('tr').length;
     const syncSortOrders = () => {
       syncCategorySortOrders(rows);
@@ -256,9 +261,12 @@
     };
 
     addButton.addEventListener('click', () => {
-      const markup = template.innerHTML.replace(/__INDEX__/g, String(nextIndex));
-      rows.insertAdjacentHTML('beforeend', markup);
-      initializeRow(rows.lastElementChild);
+      const row = rowTemplate.cloneNode(true);
+      row.querySelectorAll('[name]').forEach((field) => {
+        field.name = field.name.replace('__INDEX__', String(nextIndex));
+      });
+      rows.append(row);
+      initializeRow(row);
       nextIndex += 1;
       syncAndRefresh();
     });

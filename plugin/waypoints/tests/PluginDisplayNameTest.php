@@ -16,7 +16,9 @@ use PHPUnit\Framework\TestCase;
 			self::assertIsArray( $release );
 			self::assertSame( 'Waypoints: Trip Planner', $release['name'] ?? null );
 			self::assertSame( 'waypoints-trip-planner', $release['slug'] ?? null );
-			self::assertSame( '../../dist/waypoints-trip-planner-1.0.2.zip', $release['artifact'] ?? null );
+			self::assertSame( '../../dist/waypoints-trip-planner-' . $release['version'] . '.zip', $release['artifact'] ?? null );
+			self::assertStringContainsString( 'Stable tag: ' . $release['version'] . "\n", $this->fixture( 'readme.txt' ) );
+			self::assertStringContainsString( '= ' . $release['version'] . ' =', $this->fixture( 'readme.txt' ) );
 
 			$block = json_decode( $this->fixture( 'blocks/planner/block.json' ), true );
 			self::assertIsArray( $block );
@@ -31,7 +33,7 @@ use PHPUnit\Framework\TestCase;
 		$readme = $this->fixture( 'readme.txt' );
 
 		self::assertStringContainsString( '=== Waypoints: Trip Planner ===', $readme );
-		self::assertStringContainsString( 'Waypoints: Trip Planner is a configurable day planning plugin for WordPress.', $readme );
+		self::assertStringContainsString( 'Waypoints: Trip Planner lets visitors build a trip', $readme );
 		self::assertStringContainsString( 'Open Settings > Waypoints: Trip Planner', $readme );
 		self::assertStringNotContainsString( 'Plan Your Day', $readme );
 	}

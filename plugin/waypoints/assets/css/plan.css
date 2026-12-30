@@ -389,6 +389,21 @@
   margin: 0;
 }
 
+.plan-your-day__travel-mode {
+  min-width: 0;
+  margin-bottom: 1rem;
+}
+
+.plan-your-day__travel-mode legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-weight: 700;
+}
+
+.plan-your-day__travel-mode .plan-your-day__start-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+}
+
 .plan-your-day__count-pill,
 .plan-your-day__summary-count {
   display: inline-flex;
@@ -865,6 +880,7 @@
   color: var(--pyd-accent);
 }
 
+.plan-your-day__messages,
 .plan-your-day__results-list,
 .plan-your-day__trip-list {
   margin: 0;

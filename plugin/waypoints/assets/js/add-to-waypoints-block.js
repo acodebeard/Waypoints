@@ -60,33 +60,20 @@
 		return Number.isInteger( minLength ) && minLength > 0 ? minLength : 3;
 	}
 
-	function buildPlaceLookupUrl( query ) {
+	function lookupGooglePlaces( query ) {
 		var settings = getSettings();
 
-		try {
-			var lookupUrl = new URL(
-				settings.ajaxUrl || '/wp-admin/admin-ajax.php',
-				window.location.origin
-			);
-
-			lookupUrl.searchParams.set( 'action', settings.placeLookupAction || 'waypoints_add_to_waypoints_place_lookup' );
-			lookupUrl.searchParams.set( 'nonce', settings.placeLookupNonce || '' );
-			lookupUrl.searchParams.set( 'query', query );
-
-			return lookupUrl;
-		} catch ( error ) {
-			return null;
-		}
-	}
-
-	function lookupGooglePlaces( query ) {
-		var lookupUrl = buildPlaceLookupUrl( query );
-
-		if ( ! lookupUrl || typeof window.fetch !== 'function' ) {
+		if ( ! settings.ajaxUrl || ! settings.placeLookupNonce || typeof window.fetch !== 'function' ) {
 			return Promise.reject( new Error( __( 'Google place lookup is not available in this editor session.', 'waypoints-trip-planner' ) ) );
 		}
 
-		return window.fetch( lookupUrl.toString(), {
+		return window.fetch( settings.ajaxUrl, {
+			method: 'POST',
+			body: new URLSearchParams( {
+				action: settings.placeLookupAction,
+				nonce: settings.placeLookupNonce,
+				query: query,
+			} ),
 			credentials: 'same-origin',
 			headers: {
 				Accept: 'application/json',
@@ -207,7 +194,7 @@
 							title: __( 'Waypoint place', 'waypoints-trip-planner' ),
 							initialOpen: true,
 						},
-						el(
+						getSettings().placeLookupDisabled ? el( 'p', null, getSettings().placeLookupDisabled ) : el(
 							'div',
 							{ className: 'waypoints-add-block-editor__place-lookup-search' },
 							el( TextControl, {
@@ -221,7 +208,7 @@
 										runPlaceLookup();
 									}
 								},
-								help: __( 'Search by place name, then choose the result for this Waypoints link.', 'waypoints-trip-planner' ),
+								help: __( 'Search sends the place name and any configured default coordinates to Google Places.', 'waypoints-trip-planner' ),
 							} ),
 							el(
 								Button,

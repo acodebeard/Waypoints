@@ -10,7 +10,11 @@ defined( 'ABSPATH' ) || exit;
 
 final class CrossPageWaypoints {
 	public const FEATURE_KEY = 'cross_page_waypoints';
-	public const STORAGE_KEY = 'waypointsTripState:v1';
+
+	public static function storage_key(): string {
+		// A tab can visit multiple WordPress installations on the same origin.
+		return 'waypointsTripState:v2:' . home_url( '/' );
+	}
 
 	private Settings $settings;
 	private CategoryCatalog $category_catalog;
@@ -129,13 +133,6 @@ final class CrossPageWaypoints {
 
 		if ( '' !== $place_label ) {
 			$attributes['data-waypoints-place-label'] = esc_attr( $place_label );
-			$attributes['aria-label']                 = esc_attr(
-				sprintf(
-					/* translators: %s: place label. */
-					__( 'Add %s to waypoints', 'waypoints-trip-planner' ),
-					$place_label
-				)
-			);
 		}
 
 		$attribute_markup = ' data-waypoints-add';
@@ -152,7 +149,7 @@ final class CrossPageWaypoints {
 			: '';
 
 		return sprintf(
-			'<a%1$s>%2$s%3$s</a>',
+			'<a%1$s>%2$s%3$s</a><span data-waypoints-notice hidden> <span></span> <a></a></span>',
 			$attribute_markup,
 			esc_html( $label ),
 			$place_context
@@ -169,7 +166,7 @@ final class CrossPageWaypoints {
 
 	private function build_asset_config(): array {
 		return [
-			'storageKey'   => self::STORAGE_KEY,
+			'storageKey'   => self::storage_key(),
 			'plannerUrl'   => $this->build_planner_url(),
 			'maxWaypoints' => $this->settings->get_max_waypoints(),
 			'strings'      => [
@@ -181,6 +178,8 @@ final class CrossPageWaypoints {
 				'addedPlural'        => __( 'Waypoint added. {count} waypoints saved.', 'waypoints-trip-planner' ),
 				'alreadyAdded'       => __( 'That waypoint is already saved.', 'waypoints-trip-planner' ),
 				'limitReached'       => __( 'The waypoint limit has been reached.', 'waypoints-trip-planner' ),
+				'manageTrip'         => __( 'Open the planner to remove a stop', 'waypoints-trip-planner' ),
+				'openStop'           => __( 'Open this stop in the planner', 'waypoints-trip-planner' ),
 				'storageUnavailable' => __( 'Your browser could not save this waypoint.', 'waypoints-trip-planner' ),
 			],
 		];
