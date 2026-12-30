@@ -32,7 +32,8 @@ permissions:
 jobs:
   readiness:
     name: Submission readiness
-    runs-on: ubuntu-latest
+    # Playwright 1.59.1 cannot install Chromium dependencies on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     env:
       EXPECTED_NAME: ${{ inputs.expected_name }}
       EXPECTED_SLUG: ${{ inputs.expected_slug }}

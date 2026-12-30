@@ -1321,6 +1321,7 @@ final class SettingsPage {
 				'<option value="%1$s" %2$s>%3$s</option>',
 				esc_attr( (string) $page_id ),
 				selected( $page_id, $value, false ),
+				/* translators: %d is the WordPress page ID shown when the page has no title. */
 				esc_html( '' !== $page_title ? $page_title : sprintf( __( 'Page #%d', 'waypoints-trip-planner' ), $page_id ) )
 			);
 		}
