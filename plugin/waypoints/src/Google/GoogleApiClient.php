@@ -243,12 +243,14 @@ final class GoogleApiClient implements GoogleApiClientInterface {
 		);
 
 		$response = $this->transport->get(
-			add_query_arg(
+			self::GEOCODE_ENDPOINT . '?' . http_build_query(
 				[
 					'address' => $address,
 					'key'     => $api_key,
 				],
-				self::GEOCODE_ENDPOINT
+				'',
+				'&',
+				PHP_QUERY_RFC3986
 			),
 			[
 				'timeout' => $this->settings->get_google_api_timeout(),

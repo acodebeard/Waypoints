@@ -152,17 +152,43 @@ test('cross-page add link stores, dedupes, links, hydrates planner, and clears s
 });
 
 test('direct waypoint links are consumed once without losing unrelated URL state', async ({ page }) => {
-  await page.goto('/planner?waypoints%5B0%5D=coffee-1&waypoints%5B1%5D=coffee-2&other=value#trip');
+  await page.goto('/planner?waypoints%5B0%5D=coffee-1&waypoints%5B1%5D=coffee-2&travel_mode=driving&other=value#trip');
   const rows = page.locator('[data-plan-trip-list] li');
   await expect(rows).toHaveCount(2);
   await expect(page).toHaveURL(/planner\?other=value#trip$/);
+  await expect(page.getByRole('radio', { name: 'Driving' })).toBeChecked();
+  await page.getByText('Walking', { exact: true }).click();
   await page.locator('button[value="coffee-2:up"]').click();
   await page.reload();
   await expect(rows.first()).toHaveAttribute('data-waypoint-id', 'coffee-2');
+  await expect(page.getByRole('radio', { name: 'Walking' })).toBeChecked();
   await waitForPlannerResponse(page, 'route', () => rows.first().locator('[data-plan-action="remove-waypoint"]').click());
   await page.reload();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toHaveAttribute('data-waypoint-id', 'coffee-1');
+});
+
+test('linked stops append without reordering duplicates or replacing a full trip', async ({ page, request }) => {
+  expect((await request.post('/__enable-cross-page')).status()).toBe(204);
+  await page.goto('/external');
+  const { storageKey, maxWaypoints } = await page.evaluate(() => window.waypointsCrossPage);
+  const saved = ['coffee-1', 'coffee-2', 'food-1', 'food-2', 'coffee-3', 'extra-a', 'extra-b'];
+  expect(saved.length).toBe(maxWaypoints - 1);
+  await page.evaluate(({ storageKey, saved }) => {
+    sessionStorage.setItem(storageKey, JSON.stringify({ selectedWaypointIds: saved }));
+  }, { storageKey, saved });
+  const rows = page.locator('[data-plan-trip-list] > li');
+  const order = () => rows.evaluateAll((items) => items.map((row) => row.dataset.waypointId));
+  const full = [...saved, 'coffee-4'];
+  await page.goto('/planner?waypoints[]=coffee-2&waypoints[]=coffee-4');
+  await expect.poll(order).toEqual(full);
+  await expect(page.locator('[data-plan-messages]')).not.toContainText('Your trip is full');
+  await page.goto('/planner?waypoints[]=extra-c');
+  await expect.poll(order).toEqual(full);
+  await expect(page.locator('[data-plan-messages] [role="alert"]').first()).toContainText('Your trip is full');
+  await page.reload();
+  await expect.poll(order).toEqual(full);
+  await expect(page.locator('[data-plan-messages]')).not.toContainText('Your trip is full');
 });
 
 test('same-origin sites do not restore another site’s stops or unscoped legacy trips', async ({ page, request }) => {
@@ -448,6 +474,45 @@ test('shortcode planner covers browse, load more, add, reorder, remove, and clea
   await expect(page.locator('[data-plan-category-search]')).not.toBeFocused();
 
   await assertNoBrowserErrors();
+});
+
+test('a delayed starting point refresh preserves the latest stop order and directions', async ({ page, request }) => {
+  expect((await request.post('/__enable-preview')).status()).toBe(204);
+  await page.route('https://www.google.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Map' }));
+  await page.goto('/planner?waypoints[]=coffee-1&waypoints[]=coffee-2');
+  const rows = page.locator('[data-plan-trip-list] > li');
+  await expect(rows).toHaveCount(2);
+  await waitForPlannerResponse(page, 'browse', () =>
+    page.locator('.plan-your-day__start-option').filter({ hasText: 'Custom starting point' }).click()
+  );
+  let resume;
+  const pending = new Promise((resolve) => { resume = resolve; });
+  await page.route('**/waypoints/v1/browse', async (route) => {
+    await pending;
+    await route.continue();
+  }, { times: 1 });
+  const custom = page.locator('[data-plan-custom-start]');
+  await custom.fill('A & B Plaza #3');
+  const sent = page.waitForRequest('**/waypoints/v1/browse');
+  await custom.blur();
+  expect((await sent).postDataJSON().waypoints).toEqual(['coffee-1', 'coffee-2']);
+  await page.locator('button[value="coffee-2:up"]').click();
+  await expect(rows.first()).toHaveAttribute('data-waypoint-id', 'coffee-2');
+  await waitForPlannerResponse(page, 'browse', resume);
+  const link = page.locator('[data-plan-open-link]');
+  const preview = page.locator('[data-plan-iframe]');
+  await expect(link).toHaveAttribute('href', /origin=A/);
+  const maps = new URL(await link.getAttribute('href')).searchParams;
+  const embed = new URL(await preview.getAttribute('src')).searchParams;
+  expect(maps.get('origin')).toBe('A & B Plaza #3');
+  expect(embed.get('origin')).toBe('A & B Plaza #3');
+  expect(maps.get('destination_place_id')).toBe('coffee-1');
+  expect(maps.get('waypoint_place_ids')).toBe('coffee-2');
+  expect(embed.get('destination')).toBe('place_id:coffee-1');
+  expect(embed.get('waypoints')).toBe('place_id:coffee-2');
+  await expect(rows.first()).toHaveAttribute('data-waypoint-id', 'coffee-2');
+  await page.reload();
+  await expect(rows.first()).toHaveAttribute('data-waypoint-id', 'coffee-2');
 });
 
 test('keyboard reorder keeps focus on the moved stop at both ends and in the middle', async ({ page }) => {

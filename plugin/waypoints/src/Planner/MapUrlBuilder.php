@@ -63,7 +63,7 @@ final class MapUrlBuilder {
 			$params['zoom']   = '14';
 		}
 
-		return add_query_arg( $params, 'https://www.google.com/maps/embed/v1/search' );
+		return $this->google_url( 'https://www.google.com/maps/embed/v1/search', $params );
 	}
 
 	public function build_search_handoff_url( string $query ): string {
@@ -73,12 +73,12 @@ final class MapUrlBuilder {
 			return '';
 		}
 
-		return add_query_arg(
+		return $this->google_url(
+			'https://www.google.com/maps/search/',
 			[
 				'api'   => '1',
 				'query' => $query,
-			],
-			'https://www.google.com/maps/search/'
+			]
 		);
 	}
 
@@ -117,7 +117,7 @@ final class MapUrlBuilder {
 			);
 		}
 
-		return add_query_arg( $params, 'https://www.google.com/maps/embed/v1/directions' );
+		return $this->google_url( 'https://www.google.com/maps/embed/v1/directions', $params );
 	}
 
 	public function build_directions_handoff_url( ?string $origin, array $waypoints, string $travel_mode = 'walking' ): string {
@@ -163,7 +163,11 @@ final class MapUrlBuilder {
 			);
 		}
 
-		return add_query_arg( $params, 'https://www.google.com/maps/dir/' );
+		return $this->google_url( 'https://www.google.com/maps/dir/', $params );
+	}
+
+	private function google_url( string $endpoint, array $params ): string {
+		return $endpoint . '?' . http_build_query( $params, '', '&', PHP_QUERY_RFC3986 );
 	}
 
 	private function valid_waypoints( array $waypoints ): array {

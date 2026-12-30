@@ -98,10 +98,36 @@ final class PlannerStateBuilderTest extends TestCase {
 
 		self::assertSame( [], $google_api_client->requested_place_ids );
 		self::assertSame( [ 'place-a', 'place-b' ], $state['selected_waypoint_ids'] );
+		self::assertSame( [ 'place-a', 'place-b' ], array_column( $state['trip_waypoints'], 'id' ) );
+		self::assertSame( [ true, true ], array_column( $state['trip_waypoints'], 'unresolved' ) );
 		self::assertSame(
 			'The trip preview stopped loading more places before the request timed out. Try again or remove a few stops.',
 			$state['messages'][0]['text'] ?? ''
 		);
+	}
+
+	public function test_deadline_after_one_success_never_offers_partial_directions(): void {
+		$GLOBALS['plan_your_day_test_options'][ Settings::OPTION_NAME ]['maps_handoff_enabled']      = true;
+		$GLOBALS['plan_your_day_test_options'][ Settings::OPTION_NAME ]['map_preview_enabled']       = true;
+		$GLOBALS['plan_your_day_test_options'][ Settings::OPTION_NAME ]['google_maps_embed_api_key'] = 'test-key';
+		$client = $this->createMock( GoogleApiClientInterface::class );
+		$client->expects( self::once() )->method( 'place_details' )->with( 'place-a' )->willReturnCallback(
+			function (): GoogleApiResult {
+				usleep( 100000 );
+				return GoogleApiResult::success( [ 'place' => $this->place( 'place-a', 'Alpha' ) ] );
+			}
+		);
+		$state = $this->planner_state_builder( $client )->build(
+			[ 'selected_waypoint_ids' => [ 'place-a', 'place-b', 'place-c' ] ],
+			[ 'include_results' => false, 'trip_waypoint_deadline_seconds' => 0.05 ]
+		);
+
+		self::assertSame( [ 'place-a', 'place-b', 'place-c' ], array_column( $state['trip_waypoints'], 'id' ) );
+		self::assertSame( 'Alpha', $state['trip_waypoints'][0]['label'] );
+		self::assertTrue( $state['trip_waypoints'][1]['unresolved'] );
+		self::assertTrue( $state['trip_waypoints'][2]['unresolved'] );
+		self::assertSame( '', $state['iframe_src'] );
+		self::assertSame( '', $state['maps_url'] );
 	}
 
 	public function test_build_stops_loading_trip_waypoints_after_repeated_failures(): void {
@@ -134,7 +160,8 @@ final class PlannerStateBuilderTest extends TestCase {
 
 		self::assertSame( [ 'place-a', 'place-b' ], $google_api_client->requested_place_ids );
 		self::assertSame( [ 'place-a', 'place-b', 'place-c' ], $state['selected_waypoint_ids'] );
-		self::assertCount( 2, $state['trip_waypoints'] );
+		self::assertSame( [ 'place-a', 'place-b', 'place-c' ], array_column( $state['trip_waypoints'], 'id' ) );
+		self::assertTrue( $state['trip_waypoints'][2]['unresolved'] );
 		self::assertTrue( $state['trip_waypoints'][0]['unresolved'] ?? false );
 		self::assertTrue( $state['trip_waypoints'][1]['unresolved'] ?? false );
 		self::assertSame(
