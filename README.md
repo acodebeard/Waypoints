@@ -132,8 +132,8 @@ installs production-only Composer autoload files into a temporary staging copy,
 and packages the final artifact with a top-level `waypoints-trip-planner/` directory
 suitable for **Plugins > Add New > Upload Plugin**.
 
-See [docs/RELEASES.md](docs/RELEASES.md) for the full manual GitHub release
-workflow and the metadata that needs to stay aligned.
+See [docs/RELEASES.md](docs/RELEASES.md) for GitHub review, package checks,
+and the WordPress.org SVN release process.
 
 ## WordPress.org Submission Readiness
 

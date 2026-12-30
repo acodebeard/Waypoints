@@ -143,7 +143,7 @@ including a required default location.
 - [ ] Add migration path for settings changes.
 - [ ] Add Git tag release process.
 - [ ] Add plugin zip build process.
-- [ ] Decide update channel: WordPress.org, GitHub Releases, private updater, or manual deployment.
+- [x] Use WordPress.org SVN for plugin updates and GitHub for development.
 - [ ] Add `Update URI` header if using custom/private updates.
 - [ ] Maintain changelog entries for each release.
 
