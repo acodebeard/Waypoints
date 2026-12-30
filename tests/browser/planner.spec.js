@@ -263,6 +263,120 @@ test('block render boots the planner and category browse works', async ({ page }
   await assertNoBrowserErrors();
 });
 
+test('current location updates nearby results and keeps the selected trip', async ({ page, context }) => {
+  const assertNoBrowserErrors = trackBrowserErrors(page);
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 37.776213, longitude: -122.417012 });
+  await page.goto('/shortcode');
+  await waitForPlannerResponse(page, 'browse', () => page.locator('[data-category-key="coffee"][data-plan-category-button]').click());
+  const distances = page.locator('.plan-your-day__result-distance');
+  await expect(distances.first()).toContainText('Test Harbor');
+  await waitForPlannerResponse(page, 'route', () =>
+    page.locator('[data-plan-action="add-waypoint"][data-place-id="coffee-1"]').click()
+  );
+  const current = page.locator('input[value="current"]');
+  await current.focus();
+  const response = await waitForPlannerResponse(page, 'browse', () => current.press('Space'));
+  expect(response.request().postDataJSON()).toMatchObject({
+    start_mode: 'current', current_latitude: 37.7762, current_longitude: -122.417,
+  });
+  await expect(page.locator('[data-plan-location-status]')).toHaveText('Using your current location.');
+  await expect(distances.first()).toHaveText('Less than 0.1 mi from your current location');
+  await expect(page.locator('[data-plan-trip-list]')).toContainText('Harbor Coffee');
+  await expect(page.locator('[data-plan-open-link]')).not.toHaveAttribute('href', /origin=/);
+  const more = await waitForPlannerResponse(page, 'browse', () => page.locator('[data-plan-load-more-button]').click());
+  expect(more.request().postDataJSON().current_latitude).toBe(37.7762);
+  await expect(distances).toHaveCount(4);
+  const route = await waitForPlannerResponse(page, 'route', () =>
+    page.locator('[data-plan-action="add-waypoint"][data-place-id="coffee-2"]').click()
+  );
+  expect(route.request().postDataJSON().current_longitude).toBe(-122.417);
+  expect(await page.evaluate(() => JSON.stringify([sessionStorage, localStorage, location.href]))).not.toContain('37.7762');
+  const restored = await waitForPlannerResponse(page, 'browse', () =>
+    page.locator('.plan-your-day__start-option').filter({ hasText: 'Test Harbor' }).click()
+  );
+  expect(restored.request().postDataJSON()).not.toHaveProperty('current_latitude');
+  await expect(distances.first()).toContainText('Test Harbor');
+  await expect(page.locator('[data-plan-trip-list] li')).toHaveCount(2);
+  await assertNoBrowserErrors();
+});
+
+test('choosing location first waits for a search before sending coordinates and supports retry', async ({ page }) => {
+  const requests = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST') {
+      requests.push(request.postDataJSON());
+    }
+  });
+  await page.addInitScript(() => {
+    let attempts = 0;
+    navigator.geolocation.getCurrentPosition = (success, failure) => {
+      attempts++;
+      if (attempts === 1) {
+        failure({ code: 3 });
+      } else {
+        success({ coords: { latitude: 37.7762, longitude: -122.417 } });
+      }
+    };
+  });
+  await page.goto('/shortcode');
+  const current = page.locator('.plan-your-day__start-option').filter({ hasText: 'Current location' });
+  const status = page.locator('[data-plan-location-status]');
+  await current.click();
+  await expect(status).toContainText('took too long');
+  await expect(page.locator('input[value="default"]')).toBeChecked();
+  await current.click();
+  await expect(status).toHaveText('Using your current location.');
+  expect(requests).toEqual([]);
+
+  const search = page.locator('[data-plan-category-search]');
+  await search.fill('coffee');
+  const response = await waitForPlannerResponse(page, 'browse', () => search.press('Enter'));
+  expect(response.request().postDataJSON()).toMatchObject({
+    category_search: 'coffee', current_latitude: 37.7762, current_longitude: -122.417,
+  });
+  await expect(page.locator('[data-plan-results-list]')).toContainText('Less than 0.1 mi from your current location');
+});
+
+test('location denial keeps the existing start and a link cannot trigger a lookup', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    window.lookups = 0;
+    navigator.geolocation.getCurrentPosition = (_, failure) => {
+      window.lookups++;
+      failure({ code: 1 });
+    };
+  });
+  await page.goto('/shortcode?start_mode=current');
+  const current = page.locator('.plan-your-day__start-option').filter({ hasText: 'Current location' });
+  await expect(page.locator('input[value="default"]')).toBeChecked();
+  expect(await page.evaluate(() => window.lookups)).toBe(0);
+  await current.click();
+  await expect(page.locator('[data-plan-location-status]')).toContainText('Location access is blocked');
+  await expect(page.locator('input[value="default"]')).toBeChecked();
+  await current.click();
+  expect(await page.evaluate(() => window.lookups)).toBe(2);
+  await expect(page.locator('input[value="current"]')).not.toBeChecked();
+});
+
+test('a late location result cannot override a newer starting point', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = (success) => {
+      window.finishLookup = () => success({ coords: { latitude: 1, longitude: 2 } });
+    };
+  });
+  await page.goto('/block');
+  await page.locator('.plan-your-day__start-option').filter({ hasText: 'Current location' }).click();
+  await expect(page.locator('[data-plan-location-status]')).toContainText('Finding your location');
+  await waitForPlannerResponse(page, 'browse', () =>
+    page.locator('.plan-your-day__start-option').filter({ hasText: 'Custom starting point' }).click()
+  );
+  await page.evaluate(() => window.finishLookup());
+  await expect(page.locator('input[value="custom"]')).toBeChecked();
+  await expect(page.locator('[data-plan-location-status]')).toBeEmpty();
+  await expect(page.locator('[data-plan-custom-start]')).toBeEnabled();
+});
+
 test('custom start shows a found status when address results are ready', async ({ page }) => {
   const assertNoBrowserErrors = trackBrowserErrors(page);
 

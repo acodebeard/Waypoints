@@ -46,7 +46,7 @@ final class MapUrlBuilder {
 		return $url . '#' . sanitize_key( $section_id );
 	}
 
-	public function build_embed_search_url( string $embed_api_key, string $query ): string {
+	public function build_embed_search_url( string $embed_api_key, string $query, string $center = '' ): string {
 		$embed_api_key = trim( $embed_api_key );
 		$query         = trim( $query );
 
@@ -54,13 +54,16 @@ final class MapUrlBuilder {
 			return '';
 		}
 
-		return add_query_arg(
-			[
-				'key' => $embed_api_key,
-				'q'   => $query,
-			],
-			'https://www.google.com/maps/embed/v1/search'
-		);
+		$params = [
+			'key' => $embed_api_key,
+			'q'   => $query,
+		];
+		if ( '' !== $center ) {
+			$params['center'] = $center;
+			$params['zoom']   = '14';
+		}
+
+		return add_query_arg( $params, 'https://www.google.com/maps/embed/v1/search' );
 	}
 
 	public function build_search_handoff_url( string $query ): string {

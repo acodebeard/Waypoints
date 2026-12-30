@@ -64,7 +64,9 @@ final class PlannerStateBuilder {
 
 		$messages       = [];
 		$category       = '' !== $category_key ? $category_catalog[ $category_key ] : [];
-		$search_context = $this->start_context_resolver->resolve( $start_mode, $custom_start );
+		$coordinates    = $request_state['current_coordinates'] ?? null;
+		$search_context = $this->start_context_resolver->resolve( $start_mode, $custom_start, $coordinates );
+		$is_current     = $search_context['use_current_handoff'];
 		$messages       = array_merge( $messages, $search_context['messages'] );
 		$active_search_term  = '' !== $requested_category_search
 			? $requested_category_search
@@ -72,9 +74,10 @@ final class PlannerStateBuilder {
 		$active_search_label = '' !== $requested_category_search
 			? $requested_category_search
 			: trim( sanitize_text_field( (string) ( $category['label'] ?? '' ) ) );
-		$search_query        = '' !== $active_search_term
-			? $this->map_url_builder->build_search_query( $active_search_term, $search_context['search_area'] )
-			: '';
+		// Places gets a numeric location bias. Keep the device position out of the search text.
+		$search_query = $is_current
+			? trim( (string) preg_replace( '/\s+near\s+me\s*$/i', '', $active_search_term ) )
+			: $this->map_url_builder->build_search_query( $active_search_term, $search_context['search_area'] );
 		$handoff_search_query = '' !== $active_search_term
 			? $this->map_url_builder->build_search_query( $active_search_term, $search_context['search_area'], $search_context['use_current_handoff'] )
 			: '';
@@ -97,8 +100,10 @@ final class PlannerStateBuilder {
 		$trip_count_label     = $this->settings->get_frontend_copy_value( 'trip_not_started_label' );
 		$search_results_count = 0;
 
-		if ( $include_results && '' !== $search_query ) {
-			$search_origin_coordinates = $this->geocode_search_area( $search_context['search_area'], $start_mode, $custom_start );
+		if ( $include_results && '' !== $search_query && ( ! $is_current || null !== $coordinates ) ) {
+			$search_origin_coordinates = $is_current
+				? $coordinates + [ 'custom_start_status' => '' ]
+				: $this->geocode_search_area( $search_context['search_area'], $start_mode, $custom_start );
 			$text_search_response      = $this->google_api_client->text_search(
 				$search_query,
 				$search_origin_coordinates['latitude'],
@@ -188,10 +193,11 @@ final class PlannerStateBuilder {
 				$search_context['handoff_summary']
 			);
 
-			if ( $this->settings->is_map_preview_enabled() ) {
+			if ( $this->settings->is_map_preview_enabled() && ( ! $is_current || null !== $coordinates ) ) {
 				$iframe_src = $this->map_url_builder->build_embed_search_url(
 					$this->settings->get_google_maps_embed_api_key(),
-					$search_query
+					$search_query,
+					$is_current ? $search_context['search_area'] : ''
 				);
 
 				if ( '' === $iframe_src ) {

@@ -163,6 +163,24 @@ use WP_REST_Response;
 		);
 	}
 
+	public function test_current_location_requires_a_valid_numeric_pair_and_an_enabled_mode(): void {
+		$_SERVER = $this->same_site_server( '198.51.100.10' );
+		$request = $this->build_verified_request( str_repeat( 'ab', 24 ) );
+		$request->set_param( 'start_mode', Settings::START_MODE_CURRENT );
+		$routes = $this->build_routes( 30, [ 'allowed_start_modes' => [ Settings::START_MODE_CURRENT ] ] );
+		foreach ( [ [ null, null ], [ true, 0 ], [ 0, [] ], [ 91, 2 ], [ 5, -181 ], [ 0, null ], [ NAN, 0 ] ] as [ $lat, $lng ] ) {
+			$request->set_param( 'current_latitude', $lat );
+			$request->set_param( 'current_longitude', $lng );
+			$response = $routes->browse( $request );
+			self::assertInstanceOf( WP_Error::class, $response );
+			self::assertSame( 'waypoints_location_unavailable', $response->get_error_code() );
+		}
+		$request->set_param( 'current_latitude', 0 );
+		$request->set_param( 'current_longitude', 0 );
+		self::assertInstanceOf( WP_REST_Response::class, $routes->route( $request ) );
+		self::assertInstanceOf( WP_Error::class, $this->build_routes( 30 )->route( $request ) );
+	}
+
 	public function test_route_rate_limiter_returns_429_after_the_configured_limit(): void {
 		$routes  = $this->build_routes( 1 );
 		$request = $this->build_verified_request( str_repeat( 'ab', 24 ) );

@@ -11,9 +11,10 @@ defined( 'ABSPATH' ) || exit;
 
 final class BrowserSmokeGoogleApiClient implements GoogleApiClientInterface {
 	public function text_search( string $query, ?float $origin_latitude = null, ?float $origin_longitude = null, string $page_token = '' ): GoogleApiResult {
-		unset( $origin_latitude, $origin_longitude );
-
 		$query      = strtolower( trim( sanitize_text_field( $query ) ) );
+		if ( 'coffee' === $query && 37.7762 === $origin_latitude && -122.417 === $origin_longitude ) {
+			$query = 'coffee near me';
+		}
 		$page_token = trim( sanitize_text_field( $page_token ) );
 		$page_key   = '' !== $page_token ? $page_token : '__first__';
 		$pages      = self::text_search_pages();

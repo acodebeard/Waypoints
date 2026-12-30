@@ -42,6 +42,10 @@ final class PlannerRenderer {
 		}
 
 		$request_state           = $this->request_state_parser->parse( $request );
+		// A link must never opt a visitor into a device location request.
+		if ( Settings::START_MODE_CURRENT === $request_state['start_mode'] ) {
+			$request_state['start_mode'] = Settings::START_MODE_DEFAULT;
+		}
 		$should_hydrate_on_load = InitialPlannerHydration::should_hydrate_on_load( $request_state );
 		$planner_state           = $this->planner_state_builder->build(
 			$request_state,
@@ -235,6 +239,9 @@ final class PlannerRenderer {
 						<?php endforeach; ?>
 					</div>
 
+					<?php if ( isset( $start_points[ Settings::START_MODE_CURRENT ] ) ) : ?>
+						<div role="status" aria-atomic="true" data-plan-location-status></div>
+					<?php endif; ?>
 					<div
 						class="plan-your-day__custom-start"
 						data-plan-custom-start-wrap
@@ -687,6 +694,7 @@ final class PlannerRenderer {
 			Settings::START_MODE_CUSTOM  => $this->settings->get_frontend_copy_value( 'start_mode_custom_label' ),
 		];
 		$descriptions  = [
+			Settings::START_MODE_CURRENT => __( 'Share your location with this site and Google for nearby places and routes.', 'waypoints-trip-planner' ),
 			Settings::START_MODE_DEFAULT => sprintf(
 				/* translators: %s: default starting point label. */
 				__( 'Start from %s.', 'waypoints-trip-planner' ),
@@ -757,6 +765,12 @@ final class PlannerRenderer {
 				'customResultsCollapsed'   => $this->settings->get_frontend_copy_value( 'custom_results_collapsed_announcement' ),
 				'tripUpdated'              => $this->settings->get_frontend_copy_value( 'trip_updated_announcement' ),
 				'startingPointUpdated'     => $this->settings->get_frontend_copy_value( 'starting_point_updated_announcement' ),
+				'locationChecking'         => __( 'Finding your location…', 'waypoints-trip-planner' ),
+				'locationFound'            => __( 'Using your current location.', 'waypoints-trip-planner' ),
+				'locationDenied'           => __( 'Location access is blocked. Allow location access for this site and try again.', 'waypoints-trip-planner' ),
+				'locationUnavailable'      => __( 'Could not find your location. Check your device’s location settings and try again.', 'waypoints-trip-planner' ),
+				'locationInsecure'         => __( 'Open this page over HTTPS to use your location.', 'waypoints-trip-planner' ),
+				'locationTimeout'          => __( 'Finding your location took too long. Try again.', 'waypoints-trip-planner' ),
 				'customStartChecking'      => __( 'Checking starting address.', 'waypoints-trip-planner' ),
 				'customStartFound'         => __( 'Starting address found. Results are ready.', 'waypoints-trip-planner' ),
 				'customStartNotFound'      => __( 'Starting address was not found.', 'waypoints-trip-planner' ),

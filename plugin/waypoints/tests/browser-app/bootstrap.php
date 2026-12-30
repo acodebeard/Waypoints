@@ -255,6 +255,7 @@ function plan_your_day_browser_default_options(): array {
 	$defaults['default_location_address']  = 'Test Harbor';
 	$defaults['default_location_latitude'] = '37.7749';
 	$defaults['default_location_longitude'] = '-122.4194';
+	$defaults['allowed_start_modes'][]     = 'current';
 	$defaults['map_preview_enabled']       = false;
 	$defaults['maps_handoff_enabled']      = true;
 	$defaults['cross_page_waypoints_enabled'] = false;
@@ -276,12 +277,12 @@ function plan_your_day_browser_seed_state(): array {
 	];
 }
 
-function plan_your_day_browser_load_state(): void {
+function plan_your_day_browser_load_state( bool $reset = false ): void {
 	$seed_state = plan_your_day_browser_seed_state();
 	$state      = $seed_state;
 	$state_file = plan_your_day_browser_state_file();
 
-	if ( is_file( $state_file ) ) {
+	if ( ! $reset && is_file( $state_file ) ) {
 		$decoded = json_decode( (string) file_get_contents( $state_file ), true );
 
 		if ( is_array( $decoded ) ) {
@@ -322,13 +323,7 @@ function plan_your_day_browser_persist_state(): void {
 }
 
 function plan_your_day_browser_reset_state(): void {
-	$state_file = plan_your_day_browser_state_file();
-
-	if ( is_file( $state_file ) ) {
-		unlink( $state_file );
-	}
-
-	plan_your_day_browser_load_state();
+	plan_your_day_browser_load_state( true );
 }
 
 function plan_your_day_browser_render_styles(): string {

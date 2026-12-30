@@ -66,6 +66,11 @@ Current settings include:
 Waypoints: Trip Planner uses Google services for place results, place details,
 geocoding, embedded map previews, and Google Maps handoff links.
 
+Selecting Current location requests a single browser location reading with
+permission. Waypoints sends coordinates rounded to four decimal places to this
+site for planning and to Google for nearby searches and enabled map previews.
+Waypoints does not save the device coordinates in browser storage.
+
 The plugin can send data to Google from the server when:
 
 * a visitor runs a category or custom place search

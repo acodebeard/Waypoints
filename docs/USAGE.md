@@ -153,3 +153,16 @@ With a configured planner, visitors can:
 - add, remove, clear, and reorder waypoints
 - request more results for category or custom searches
 - view the route preview and open Google Maps handoff links when enabled
+
+### Current location
+
+When enabled under allowed start modes, selecting **Current location** requests
+a single browser location reading. Use HTTPS and allow geolocation for the
+planner’s origin in the site’s Permissions-Policy. Visitors must also allow
+location access in their browser. If the lookup fails, the previous starting
+point stays selected and the planner explains what happened.
+
+Waypoints rounds the coordinates to four decimal places for nearby searches,
+distances and map previews. Switching to another starting point or reloading
+the page clears the reading. Select **Current location** again to refresh it.
+Google Maps determines the live starting point when the visitor opens directions.

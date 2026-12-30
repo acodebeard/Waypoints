@@ -59,6 +59,7 @@
         Object.entries(value).map(([entryKey, entryValue]) => {
           const lowerKey = String(entryKey).toLowerCase();
           const shouldRedact =
+            lowerKey === 'iframesrc' ||
             lowerKey.includes('token') ||
             lowerKey.includes('api_key') ||
             lowerKey.includes('authorization') ||
@@ -1208,6 +1209,7 @@
       customResultsPanel: root.querySelector('[data-plan-custom-results-panel]'),
       resultsHeading: root.querySelector('[data-plan-results-heading]'),
       startModeInputs: Array.from(root.querySelectorAll('input[name="start_mode"]')),
+      locationStatus: root.querySelector('[data-plan-location-status]'),
       customStartWrap: root.querySelector('[data-plan-custom-start-wrap]'),
       customStartInput: root.querySelector('[data-plan-custom-start]'),
       customStartStatus: root.querySelector('[data-plan-custom-start-status]'),
@@ -1284,6 +1286,8 @@
     let activeRequestController = null;
     let activeRequestEndpointKey = '';
     let activeRequestId = 0;
+    let locationRequestId = 0;
+    let currentPosition = null;
     let pendingRouteFocusRequest = null;
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
@@ -1649,6 +1653,10 @@
       try {
         const requestEndpointToken = await ensureEndpointToken();
 
+        if (requestId !== activeRequestId) {
+          return 'stale';
+        }
+
         if (requestEndpointToken === '') {
           throw new Error(strings.requestFailed || '');
         }
@@ -1657,6 +1665,15 @@
           ...payload,
           endpoint_token: requestEndpointToken,
         };
+
+        if (payloadStartMode === 'current') {
+          if (!currentPosition) {
+            throw new Error(strings.locationUnavailable);
+          }
+
+          requestBody.current_latitude = currentPosition.latitude;
+          requestBody.current_longitude = currentPosition.longitude;
+        }
 
         if (endpointKey === 'browse') {
           requestBody.refresh_route = refreshRoute;
@@ -1848,10 +1865,83 @@
       }
     };
 
+    const setLocationStatus = (message, pending = false) => {
+      if (refs.locationStatus) {
+        refs.locationStatus.textContent = message;
+      }
+
+      // Leave the start choices available so a visitor can cancel a pending lookup.
+      for (const section of [refs.resultsHeading?.closest('section'), refs.tripHeading?.closest('section'), refs.previewCard]) {
+        if (section) {
+          section.inert = pending;
+        }
+      }
+    };
+
+    const locate = () => new Promise((resolve, reject) => {
+      if (!window.isSecureContext) {
+        reject(strings.locationInsecure);
+        return;
+      }
+      if (!navigator.geolocation) {
+        reject(strings.locationUnavailable);
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          const { latitude, longitude } = coords;
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+            reject(strings.locationUnavailable);
+            return;
+          }
+          resolve({ latitude: Number(latitude.toFixed(4)), longitude: Number(longitude.toFixed(4)) });
+        },
+        (error) => reject(error.code === 1 ? strings.locationDenied : error.code === 3 ? strings.locationTimeout : strings.locationUnavailable),
+        { timeout: 12000, maximumAge: 0, enableHighAccuracy: true }
+      );
+    });
+
     refs.startModeInputs.forEach((input) => {
-      input.addEventListener('change', () => {
-        state.startMode = getCheckedStartMode(refs.startModeInputs) || state.startMode || 'default';
+      input.addEventListener('change', async () => {
+        const lookupId = ++locationRequestId;
+        const previousMode = state.startMode;
+        state.startMode = getCheckedStartMode(refs.startModeInputs) || 'default';
+        currentPosition = null;
+        setLocationStatus('');
         syncStartUi(refs, state, strings);
+
+        if (state.startMode === 'current') {
+          activeRequestController?.abort();
+          setLocationStatus(strings.locationChecking, true);
+          try {
+            const position = await locate();
+            if (lookupId !== locationRequestId) {
+              return;
+            }
+            currentPosition = position;
+            const payload = buildPayload(refs, state);
+            if (payload.category || payload.category_search || payload.waypoints.length) {
+              const result = await sendRequest('browse', payload, { refreshRoute: true });
+              if (lookupId !== locationRequestId) {
+                return;
+              }
+              if (result !== 'success') {
+                throw strings.requestFailed;
+              }
+            }
+            setLocationStatus(strings.locationFound);
+          } catch (error) {
+            if (lookupId !== locationRequestId) {
+              return;
+            }
+            currentPosition = null;
+            state.startMode = previousMode;
+            syncStartUi(refs, state, strings);
+            setLocationStatus(typeof error === 'string' ? error : strings.locationUnavailable);
+          }
+          return;
+        }
 
         if (!hasRestConfig) {
           announce(refs.liveRegion, strings.startingPointUpdated || '');
