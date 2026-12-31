@@ -376,7 +376,6 @@ final class PlannerStateBuilder {
 		$waypoints             = [];
 		$resolved_waypoints    = [];
 		$messages              = [];
-		$is_partial            = false;
 		$deadline_at           = $this->resolve_trip_waypoint_deadline_at( $options );
 		$place_details_timeout = $this->normalize_trip_waypoint_timeout( $options['trip_waypoint_place_details_timeout'] ?? null );
 		$max_failures          = $this->normalize_trip_waypoint_limit( $options['trip_waypoint_max_failures'] ?? null );
@@ -386,7 +385,6 @@ final class PlannerStateBuilder {
 			$request_timeout = $this->resolve_trip_waypoint_request_timeout( $place_details_timeout, $deadline_at );
 
 			if ( null === $request_timeout ) {
-				$is_partial = true;
 				$messages[] = [
 					'type' => 'warning',
 					'text' => $this->settings->get_frontend_copy_value( 'trip_timeout_warning' ),
@@ -423,7 +421,6 @@ final class PlannerStateBuilder {
 				];
 
 				if ( null !== $max_failures && $failure_count >= $max_failures ) {
-					$is_partial = true;
 					$messages[] = [
 						'type' => 'warning',
 						'text' => $this->settings->get_frontend_copy_value( 'trip_repeated_errors_warning' ),
@@ -461,11 +458,15 @@ final class PlannerStateBuilder {
 			]
 		);
 
+		// Keep unattempted stops removable and prevent directions for a partial trip.
+		foreach ( array_slice( $waypoint_ids, count( $waypoints ) ) as $waypoint_id ) {
+			$waypoints[] = $this->build_unresolved_trip_waypoint( $waypoint_id );
+		}
+
 		return [
 			'waypoints'          => $waypoints,
 			'resolved_waypoints' => $resolved_waypoints,
 			'messages'           => $messages,
-			'is_partial'         => $is_partial,
 		];
 	}
 
@@ -532,14 +533,15 @@ final class PlannerStateBuilder {
 		$messages            = [];
 		$trip_count          = count( $trip_waypoints );
 		$trip_count_label    = $this->count_copy( 'trip_count_single', 'trip_count_plural', $trip_count );
-		$route_description   = [] !== $resolved_waypoints
+		$complete            = count( $resolved_waypoints ) === $trip_count;
+		$route_description   = $complete
 			? $this->build_route_description( $resolved_waypoints, $search_context['handoff_summary'] )
 			: $this->settings->get_frontend_copy_value( 'trip_route_unresolved' );
 		$overview            = $this->build_trip_overview( $trip_count_label, $route_description );
 		$iframe_src          = '';
 		$maps_url            = '';
 
-		if ( count( $resolved_waypoints ) !== count( $trip_waypoints ) ) {
+		if ( ! $complete ) {
 			$messages[] = [
 				'type' => 'warning',
 				'text' => $this->settings->get_frontend_copy_value( 'trip_unavailable_until_loaded_warning' ),

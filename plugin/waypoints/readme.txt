@@ -148,7 +148,11 @@ architecture, settings, security, and troubleshooting notes.
 
 * Added Driving alongside the default Walking mode. Switching modes updates the map preview and Google Maps directions without changing the starting point or stop order.
 * Waypoints now remembers stops and travel mode in the same browser tab when session storage is available. Clear trip removes the saved stops and resets the mode to Walking.
-* Opening a direct link to a trip no longer causes removed stops to reappear or an old stop order to return on reload.
+* Opening a direct trip link no longer brings back removed stops, an old stop order, or a previous travel mode when you reload the page.
+* Direct links add new stops after your saved stops. Duplicate stops stay in place, and a warning tells you when the trip is full.
+* Reordering stops while a new starting point loads now keeps the latest order in the trip, map preview, and Google Maps directions.
+* Fixed address lookups, map previews, and Google Maps links for unit numbers, ampersands, and plus codes.
+* If loading stops times out or fails repeatedly, all selected stops stay visible and removable. Directions remain unavailable until every stop loads.
 
 **Current location and privacy**
 

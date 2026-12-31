@@ -751,6 +751,7 @@ final class PlannerRenderer {
 		return [
 			'actionUrl'       => $action_url,
 			'storageKey'      => CrossPageWaypoints::storage_key(),
+			'maxWaypoints'    => $this->settings->get_max_waypoints(),
 			'sectionId'       => $instance_id,
 			'colorModeDefault' => $this->settings->get_color_mode_default(),
 			'startPoints'      => $start_points,
@@ -779,6 +780,7 @@ final class PlannerRenderer {
 				'customResultsExpanded'    => $this->settings->get_frontend_copy_value( 'custom_results_expanded_announcement' ),
 				'customResultsCollapsed'   => $this->settings->get_frontend_copy_value( 'custom_results_collapsed_announcement' ),
 				'tripUpdated'              => $this->settings->get_frontend_copy_value( 'trip_updated_announcement' ),
+				'tripLimitReached'         => __( 'Your trip is full. Some stops could not be added. Remove a stop and try again.', 'waypoints-trip-planner' ),
 				'startingPointUpdated'     => $this->settings->get_frontend_copy_value( 'starting_point_updated_announcement' ),
 				'locationChecking'         => __( 'Finding your location…', 'waypoints-trip-planner' ),
 				'locationFound'            => __( 'Using your current location.', 'waypoints-trip-planner' ),

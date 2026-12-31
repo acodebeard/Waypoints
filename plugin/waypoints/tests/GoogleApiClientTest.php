@@ -97,6 +97,14 @@ final class GoogleApiClientTest extends TestCase {
 		self::assertSame( 'page-3', $result->data()['nextPageToken'] ?? '' );
 	}
 
+	public function test_geocode_encodes_address_without_losing_the_key(): void {
+		$transport = new RecordingGoogleHttpTransport();
+		$client    = new GoogleApiClient( new Settings(), $transport, new PlaceParser() );
+		$client->geocode( 'A & B #3 849VCWC8+R9' );
+
+		self::assertStringContainsString( 'address=A%20%26%20B%20%233%20849VCWC8%2BR9&key=places-key', $transport->last_get_url );
+	}
+
 	public function test_geocode_classifies_provider_body_statuses(): void {
 		$cases = [
 			'OVER_QUERY_LIMIT' => [

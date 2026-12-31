@@ -646,7 +646,9 @@
     const mapsUrl = withTravelMode(routeData.mapsUrl, 'travelmode', state.travelMode);
     const hasSelectedWaypoints = toStringArray(routeData.selectedWaypointIds).length > 0;
 
-    renderMessages(refs, routeData.messages);
+    renderMessages(refs, state.tripLimitReached
+      ? [{ type: 'warning', text: strings.tripLimitReached }, ...(routeData.messages || [])]
+      : routeData.messages);
 
     if (refs.mapWrap) {
       refs.mapWrap.hidden = iframeSrc === '';
@@ -850,6 +852,21 @@
     } catch (error) {
       return String(currentMapsUrl || '');
     }
+  };
+
+  const withWaypointOrder = (route, ids) => {
+    const waypoints = sortTripWaypointsByIds(route.tripWaypoints, ids);
+    if (waypoints.length !== ids.length || waypoints.length !== route.tripWaypoints?.length) {
+      return null;
+    }
+
+    return {
+      ...route,
+      selectedWaypointIds: ids,
+      tripWaypoints: waypoints,
+      iframeSrc: buildLocalEmbedDirectionsUrl(route.iframeSrc, waypoints),
+      mapsUrl: buildLocalDirectionsHandoffUrl(route.mapsUrl, waypoints),
+    };
   };
 
   const restoreRouteActionFocus = (refs, focusRequest) => {
@@ -1106,7 +1123,8 @@
     const storageKey = typeof config.storageKey === 'string' ? config.storageKey : '';
     const storeTrip = (ids, mode) => saveTrip(storageKey, ids, mode);
     const { selectedWaypointIds: storedWaypointIds, travelMode: storedMode } = getStoredTrip(storageKey);
-    if (storedWaypointIds.length && !new URLSearchParams(window.location.search).has('travel_mode')) {
+    const url = new URL(window.location.href);
+    if (storedWaypointIds.length && !url.searchParams.has('travel_mode')) {
       state.travelMode = storedMode;
     }
     const syncTravelMode = () => {
@@ -1115,10 +1133,14 @@
       });
     };
     syncTravelMode();
-    const mergedWaypointIds = mergeWaypointIds(initialWaypointIds, storedWaypointIds);
+    // A link can append new stops, but must never displace or reorder saved ones.
+    const requestedIds = mergeWaypointIds(storedWaypointIds, initialWaypointIds);
+    const mergedWaypointIds = requestedIds.slice(0, config.maxWaypoints);
+    state.tripLimitReached = requestedIds.length > mergedWaypointIds.length;
     // The server has already parsed a direct link. Don't replay it on reload.
-    const url = new URL(window.location.href);
-    const tripKeys = [...url.searchParams.keys()].filter((key) => key === 'waypoints' || key.startsWith('waypoints['));
+    const tripKeys = [...url.searchParams.keys()].filter((key) =>
+      key === 'travel_mode' || key === 'waypoints' || key.startsWith('waypoints[')
+    );
     if (tripKeys.length) {
       tripKeys.forEach((key) => url.searchParams.delete(key));
       window.history.replaceState(window.history.state, '', url);
@@ -1246,20 +1268,12 @@
         return true;
       }
 
-      const nextTripWaypoints = sortTripWaypointsByIds(state.route?.tripWaypoints, nextWaypointIds);
-
-      if (nextTripWaypoints.length !== nextWaypointIds.length) {
+      const reordered = withWaypointOrder(state.route, nextWaypointIds);
+      if (!reordered) {
         return false;
       }
 
-      state.route = {
-        ...(state.route || {}),
-        selectedWaypointIds: nextWaypointIds,
-        tripWaypoints: nextTripWaypoints,
-        hasTrip: nextWaypointIds.length > 0,
-        iframeSrc: buildLocalEmbedDirectionsUrl(state.route?.iframeSrc || '', nextTripWaypoints),
-        mapsUrl: buildLocalDirectionsHandoffUrl(state.route?.mapsUrl || '', nextTripWaypoints),
-      };
+      state.route = reordered;
 
       storeTrip(nextWaypointIds, state.travelMode);
       renderTrip(refs, state, strings);
@@ -1613,7 +1627,15 @@
             : [];
 
           state.browse = appendResponseResults ? mergeBrowseResults(state.browse, responseBrowse, appendedResults) : responseBrowse;
-          state.route = responseBody?.route || state.route || {};
+          // A starting-point refresh can arrive after a local reorder. Keep the
+          // new origin but apply the latest order to both directions URLs.
+          const refreshed = responseBody?.route;
+          const currentIds = state.route.selectedWaypointIds || [];
+          if (refreshed && !waypointIdsMatch(payload.waypoints, currentIds)) {
+            state.route = withWaypointOrder(refreshed, currentIds) || refreshed;
+          } else if (refreshed) {
+            state.route = refreshed;
+          }
           storeTrip(state.route?.selectedWaypointIds, state.travelMode);
           state.category = String(state.browse.categoryKey || payload.category || '');
           state.categorySearch = String(state.browse.categorySearch || payload.category_search || '');
@@ -1645,6 +1667,9 @@
           }
         } else {
           state.route = responseBody?.route || state.route || {};
+          if (payload.clear_trip || payload.remove_waypoint) {
+            state.tripLimitReached = false;
+          }
           if (payload.clear_trip) {
             state.travelMode = 'walking';
             syncTravelMode();
